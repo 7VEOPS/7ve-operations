@@ -69,11 +69,63 @@
     if(anchor) anchor.insertAdjacentHTML('afterend',html); else mc.insertAdjacentHTML('afterbegin',html);
   }
 
+
+  /* ---- Pay tracker: pending / paid shows with the calculation, from tp_my_pay() ---- */
+  function usd(n){ return '$'+Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+  function fdate(s){ try{ return new Date(s).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); }catch(e){ return ''; } }
+  function trackerHtml(d){
+    if(!d||d.error) return '';
+    var shows=d.shows||[], clock=d.clock||[];
+    if(!shows.length && !clock.length) return '';
+    var paidTotal=0; shows.forEach(function(s){ if(s.paid&&s.detail) paidTotal+=Number(s.detail.total)||0; });
+    var h='<div id="pay-tracker" class="card" style="margin:0 0 16px;">'
+      +'<div style="font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin-bottom:8px;">Your pay tracker</div>';
+    if(paidTotal>0) h+='<div style="margin-bottom:10px;font-size:13px;color:var(--dim);">Paid to you so far: <b style="color:var(--white);font-size:18px;">'+usd(paidTotal)+'</b></div>';
+    shows.forEach(function(s){
+      var days=(s.days||[]).join(', ');
+      var chip=s.paid?'<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:rgba(34,197,94,.15);color:#22c55e;">PAID</span>'
+                     :'<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:rgba(232,163,61,.15);color:#e8a33d;">PENDING</span>';
+      var det=s.detail;
+      var body='';
+      if(s.paid&&det){
+        body+='<div style="font-size:12px;color:var(--dim);margin:8px 0 6px;">'+esc(det.method||'Direct deposit')+' · '+esc(fdate(det.paid_on))+'</div>';
+        body+='<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr style="color:var(--dim);text-align:left;"><th style="padding:4px 6px 4px 0;">Day</th><th style="padding:4px 6px;">Hours</th><th style="padding:4px 6px;">Rate</th><th style="padding:4px 6px;">How it was counted</th><th style="padding:4px 0 4px 6px;text-align:right;">Pay</th></tr></thead><tbody>';
+        (det.lines||[]).forEach(function(l){
+          var how=l.mini?'5-hour minimum':(l.reg!=null?(l.reg+' reg'+(l.ot?' + '+l.ot+' OT (1.5x)':'')+(l.dt?' + '+l.dt+' DT (2x)':'')):(l.hrs+' hrs'));
+          body+='<tr style="border-top:1px solid var(--line,#2a2f38);"><td style="padding:5px 6px 5px 0;">'+esc(l.day)+(l.pos?'<div style="color:var(--dim);">'+esc(l.pos)+'</div>':'')+'</td><td style="padding:5px 6px;">'+(Number(l.hrs)||0)+'</td><td style="padding:5px 6px;">'+usd(l.rate)+'/hr</td><td style="padding:5px 6px;">'+esc(how)+'</td><td style="padding:5px 0 5px 6px;text-align:right;">'+usd(l.pay)+'</td></tr>';
+        });
+        body+='</tbody></table></div>';
+        body+='<div style="display:flex;justify-content:space-between;margin-top:8px;padding-top:8px;border-top:1px solid var(--line,#2a2f38);font-weight:700;"><span>Deposited</span><span>'+usd(det.total)+'</span></div>';
+      } else {
+        body+='<div style="font-size:12px;color:var(--dim);margin-top:8px;">Not paid yet. The amount and calculation show here once 7VE sends your direct deposit.</div>';
+      }
+      h+='<details style="border-top:1px solid var(--line,#2a2f38);padding:10px 0;"><summary style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;list-style:none;"><span><b>'+esc(s.event||'Show')+'</b>'+(days?'<div style="font-size:12px;color:var(--dim);">'+esc(days)+'</div>':'')+'</span>'+(s.paid&&det?'<span style="font-weight:700;">'+usd(det.total)+' '+chip+'</span>':chip)+'</summary>'+body+'</details>';
+    });
+    if(clock.length){
+      h+='<div style="font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:14px 0 6px;">Recent clocked hours</div>';
+      clock.slice(0,6).forEach(function(c){ h+='<div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;"><span style="color:var(--dim);">'+esc(fdate(c.in))+'</span><span>'+(Number(c.hours)||0).toFixed(2)+' hrs</span></div>'; });
+    }
+    return h+'</div>';
+  }
+  async function paintTracker(){
+    if(typeof activeTab==='undefined' || activeTab!=='finance') return;
+    var mc=document.getElementById('main-content'); if(!mc) return;
+    try{
+      var sb=await getSupabaseClient(); var r=await sb.rpc('tp_my_pay'); if(r.error) return;
+      if(typeof activeTab==='undefined' || activeTab!=='finance') return;
+      var old=document.getElementById('pay-tracker'); if(old) old.remove();
+      var html=trackerHtml(r.data); if(!html) return;
+      var base=document.getElementById('pay-addon'); var anchor=mc.querySelector('.section-head');
+      if(base) base.insertAdjacentHTML('afterend',html); else if(anchor) anchor.insertAdjacentHTML('afterend',html); else mc.insertAdjacentHTML('afterbegin',html);
+    }catch(e){}
+  }
+  window.__payTrackerHtml=trackerHtml;
+
   var orig=window.renderContent;
   if(typeof orig==='function'){
     window.renderContent=function(){
       var r=orig.apply(this,arguments);
-      try{ paint(); }catch(e){}
+      try{ paint().then(paintTracker); }catch(e){}
       return r;
     };
   }
