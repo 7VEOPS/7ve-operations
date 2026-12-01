@@ -324,7 +324,7 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
     </div>
     <div class="nav-section">
       <div class="section-label" style="color:#4ADE80;letter-spacing:0.1em">MONEY</div>
-      <div class="nav-item" onclick="setView('money',this)">💵 Show Finance</div>
+      <div class="nav-item" onclick="setView('money',this)">💵 Show Finance <span id="cfNavBadge" style="display:none;margin-left:6px;font-size:10px;font-weight:700;padding:1px 7px;border-radius:9px;background:var(--red);color:#fff"></span></div>
       <div class="nav-item" onclick="setView('commissions',this);commInit()">💰 Commissions</div>
     </div>
 
@@ -954,6 +954,7 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
           <div class="tab" onclick="setMoneyTab('invoices',this)">📄 Invoices</div>
           <div class="tab" onclick="setMoneyTab('payouts',this)">⏳ Payouts</div>
           <div class="tab" onclick="setMoneyTab('tax',this)">🧾 Tax &amp; Expenses</div>
+          <div class="tab" onclick="setMoneyTab('cash',this)">💸 Cash &amp; Fees</div>
         </div>
 
         <!-- SHOW COSTS TAB -->
@@ -1088,6 +1089,8 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
           </tr></thead><tbody id="psTechBody"><tr><td colspan=7 style="color:var(--muted);padding:16px">Loading…</td></tr></tbody></table></div>
         </div>
 
+<div id="moneyTab-cash" style="display:none"><div id="cfRoot" style="padding:2px 0"></div></div>
+
 <div id="moneyTab-invoices" style="display:none">
           <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px">
             <div style="font-size:13px;color:var(--muted);max-width:640px">7VE-issued invoices — labor billed out &amp; crew paid out · seeded from historical PDFs. Revenue counts client invoices only; duplicates &amp; conflict twins excluded.</div>
@@ -1108,6 +1111,7 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
             <button class="chip" data-it="Employee Payout" onclick="setInvoiceType(this,&#39;Employee Payout&#39;)">Payouts</button>
             <button class="chip" data-it="Quote" onclick="setInvoiceType(this,&#39;Quote&#39;)">Quotes</button>
             <button class="chip" data-it="flagged" onclick="setInvoiceType(this,&#39;flagged&#39;)">⚑ Flagged</button>
+            <button class="chip" data-it="needs" id="cfNeedsChip" onclick="setInvoiceType(this,&#39;needs&#39;)">💵 Needs payment info</button>
           </div>
 
           <div class="stats-row" style="margin-bottom:20px">
@@ -5572,6 +5576,8 @@ function setMoneyTab(tab, el) {
   if (tab === 'payouts') renderPayouts();
   var _mx=document.getElementById('moneyTab-tax'); if(_mx) _mx.style.display = tab === 'tax' ? 'block' : 'none';
   if (tab === 'tax') taxLoad();
+  var _mc=document.getElementById('moneyTab-cash'); if(_mc) _mc.style.display = tab === 'cash' ? 'block' : 'none';
+  if (tab === 'cash') cfShow();
 }
 
 function setPayTypeFilter(el, val) {
@@ -6182,7 +6188,7 @@ function invTypeTag(t){
   return '<span style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:3px;background:#F5A62318;color:var(--accent)">INVOICE</span>';
 }
 function renderInvoices(){
-  buildInvYearChips();
+  buildInvYearChips(); try{ cfBadgeSet(INVOICE_DATA.filter(cfNeeds).length); }catch(e){}
   const p = invPool();
   const rev = p.filter(invIsRev), revSum = rev.reduce((s,d)=>s+invNum(d),0);
   const flagged = rev.filter(d=>d.data_flag), flagSum = flagged.reduce((s,d)=>s+invNum(d),0);
@@ -6201,6 +6207,7 @@ function renderInvoices(){
 
   let rows = p.slice();
   if(invType==='flagged') rows = rows.filter(d=>d.data_flag);
+  else if(invType==='needs') rows = rows.filter(cfNeeds);
   else if(invType!=='all') rows = rows.filter(d=>d.record_type===invType);
   const q = (document.getElementById('invSearch').value||'').toLowerCase();
   if(q) rows = rows.filter(d=>((d.client||'')+' '+(d.project||'')+' '+(d.invoice_number||'')+' '+(d.event_location||'')).toLowerCase().includes(q));
@@ -6216,7 +6223,7 @@ function renderInvoices(){
       const excl = (d.record_type==='Client Invoice'&&d.include_in_revenue==='N') ? `<span style="font-size:10px;color:var(--muted);margin-left:6px">excl.</span>` : '';
       const main = `<tr class="arow" onclick="toggleInvoice(${idx})">
         <td style="font-family:monospace;font-size:12px;color:var(--steel)">${d.invoice_number||'—'}</td>
-        <td><div class="asset-name">${d.client}${warn}${excl}</div>${d.project?`<div style="font-size:10px;color:var(--muted)">${d.project}</div>`:''}</td>
+        <td><div class="asset-name">${d.client}${warn}${excl}${cfNeeds(d)?'<span title="Marked paid, but how it was paid and the amount that landed are not recorded" style="font-size:10px;font-weight:700;margin-left:8px;padding:2px 7px;border-radius:3px;background:#EF444422;color:var(--red);white-space:nowrap">💵 NEEDS PAYMENT INFO</span>':''}</div>${d.project?`<div style="font-size:10px;color:var(--muted)">${d.project}</div>`:''}</td>
         <td style="font-size:12px;color:var(--steel)">${d.submitted_date||'—'}</td>
         <td>${invTypeTag(d.record_type)}</td>
         <td style="font-family:monospace;font-weight:700;text-align:right;color:${d.record_type==='Employee Payout'?'var(--red)':'var(--text)'}">${invMoney(d.invoice_total)}</td>
@@ -6229,7 +6236,8 @@ function renderInvoices(){
           <td style="padding:5px 8px;font-size:12px;font-family:monospace;text-align:right;color:var(--muted)">${l.qty_hours||''}</td>
           <td style="padding:5px 8px;font-size:12px;font-family:monospace;text-align:right;color:var(--muted)">${l.unit_price?invMoney(l.unit_price):''}</td>
           <td style="padding:5px 8px;font-size:12px;font-family:monospace;text-align:right">${invMoney(l.line_total)}</td></tr>`).join('');
-        const flagLine = d.data_flag ? `<div style="margin-top:8px;color:var(--red);font-size:12px">⚑ ${d.data_flag}</div>` : '';
+        const cfLine = d.received_amount!=null ? `<div style="margin-top:8px;font-size:12px;color:var(--steel)">💵 Paid by ${d.pay_method||'—'}${d.paid_date?' on '+d.paid_date:''} · billed ${invMoney(invNum(d))} · landed <b>${invMoney(d.received_amount)}</b>${(invNum(d)-d.received_amount)>0.005?` · <span style="color:var(--red)">fee lost ${invMoney(invNum(d)-d.received_amount)}</span>`:''}</div>` : '';
+        const flagLine = cfLine + (d.data_flag ? `<div style="margin-top:8px;color:var(--red);font-size:12px">⚑ ${d.data_flag}</div>` : '');
         const meta = (d.event_location||'') + (d.due_date?` · due ${d.due_date}`:'');
         det = `<tr><td colspan="5" style="background:var(--bg-input);padding:12px 14px">
           ${meta?`<div style="font-size:12px;color:var(--muted);margin-bottom:8px">${meta}</div>`:''}
@@ -6240,7 +6248,7 @@ function renderInvoices(){
             <th style="text-align:right;padding:5px 8px;font-size:10px;color:var(--muted);text-transform:uppercase">Rate</th>
             <th style="text-align:right;padding:5px 8px;font-size:10px;color:var(--muted);text-transform:uppercase">Amount</th>
           </tr></thead><tbody>${li}</tbody></table>${flagLine}
-          <div style="display:flex;gap:8px;margin-top:10px"><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 10px" onclick="event.stopPropagation();openEditInvoice(${idx})">✎ Edit</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 10px" onclick="event.stopPropagation();duplicateInvoice(${idx})">⧉ Duplicate</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 10px" onclick="event.stopPropagation();pdfInvoiceIdx(${idx})">⬇ PDF</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 10px" onclick="event.stopPropagation();csvInvoiceIdx(${idx})">⬇ CSV</button></div><div style="font-size:10px;color:var(--muted);margin-top:8px">Source: ${d.source_file||''}</div></td></tr>`;
+          <div style="display:flex;gap:8px;margin-top:10px"><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 10px" onclick="event.stopPropagation();cfOpenPay(${idx})">💵 Record payment</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 10px" onclick="event.stopPropagation();openEditInvoice(${idx})">✎ Edit</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 10px" onclick="event.stopPropagation();duplicateInvoice(${idx})">⧉ Duplicate</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 10px" onclick="event.stopPropagation();pdfInvoiceIdx(${idx})">⬇ PDF</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 10px" onclick="event.stopPropagation();csvInvoiceIdx(${idx})">⬇ CSV</button></div><div style="font-size:10px;color:var(--muted);margin-top:8px">Source: ${d.source_file||''}</div></td></tr>`;
       }
       return main+det;
     }).join('');
@@ -6258,6 +6266,104 @@ function renderInvoices(){
   ) : '';
 }
 
+
+
+/* ===== CASH & FEES (internal) — what clients billed vs what actually landed ===== */
+const CF_PCT = 3.5, CF_FIXED = 0.10;
+const cfMoney = n => '$'+(Number(n||0)).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+function cfCardTotal(amt){ amt=parseFloat(amt)||0; return Math.round(((amt+CF_FIXED)/(1-CF_PCT/100))*100)/100; }
+const cfNeeds = d => invIsRev(d) && d.status==='paid' && d.received_amount==null;
+function cfBadgeSet(n){
+  const nb=document.getElementById('cfNavBadge'); if(nb){ nb.textContent=n; nb.style.display=n?'inline-block':'none'; }
+  const tb=[...document.querySelectorAll('#view-money .tab')].find(t=>/Cash/.test(t.textContent)); if(tb){ let s=tb.querySelector('.cfTabBadge'); if(!s){ s=document.createElement('span'); s.className='cfTabBadge'; s.style.cssText='margin-left:6px;font-size:10px;font-weight:700;padding:1px 7px;border-radius:9px;background:var(--red);color:#fff'; tb.appendChild(s);} s.textContent=n; s.style.display=n?'inline-block':'none'; }
+  const ch=document.getElementById('cfNeedsChip'); if(ch) ch.textContent='💵 Needs payment info'+(n?' ('+n+')':'');
+}
+async function cfBadgeRefresh(){
+  try{
+    if(typeof invoicesLoaded!=='undefined' && invoicesLoaded){ cfBadgeSet(INVOICE_DATA.filter(cfNeeds).length); return; }
+    const rows=await sbGet('invoices?status=eq.paid&received_amount=is.null&record_type=eq.Client%20Invoice&include_in_revenue=eq.Y&select=id');
+    cfBadgeSet(Array.isArray(rows)?rows.length:0);
+  }catch(e){}
+}
+setTimeout(cfBadgeRefresh,6000); setInterval(cfBadgeRefresh,90000);
+function cfDateKey(d){ const x=cfParse(d.submitted_date); return x?x.getTime():0; }
+function cfParse(s){ if(!s) return null; let m=String(s).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); if(m) return new Date(+m[3],+m[1]-1,+m[2]); const d=new Date(s); return isNaN(d)?null:d; }
+function cfShow(){ if(typeof ensureInvoicesLoaded==='function' && !invoicesLoaded){ invoicesLoaded=true; loadInvoices().then(cfRender).catch(cfRender); } else cfRender(); }
+function cfRender(){
+  const root=document.getElementById('cfRoot'); if(!root) return;
+  const rev=INVOICE_DATA.filter(invIsRev);
+  const paidRec=rev.filter(d=>d.received_amount!=null);
+  const billed=paidRec.reduce((s,d)=>s+invNum(d),0), landed=paidRec.reduce((s,d)=>s+d.received_amount,0), fees=billed-landed;
+  const open=rev.filter(d=>d.status!=='paid' && d.status!=='cancelled');
+  const openSum=open.reduce((s,d)=>s+invNum(d),0);
+  const paidNoData=rev.filter(d=>d.status==='paid' && d.received_amount==null).length;
+  const by={};
+  paidRec.forEach(d=>{ const k=d.pay_method||'Unknown'; (by[k]=by[k]||{n:0,b:0,r:0}); by[k].n++; by[k].b+=invNum(d); by[k].r+=d.received_amount; });
+  const mo={};
+  paidRec.forEach(d=>{ const dt=cfParse(d.paid_date)||cfParse(d.submitted_date); if(!dt) return; const k=dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0'); (mo[k]=mo[k]||{n:0,b:0,r:0}); mo[k].n++; mo[k].b+=invNum(d); mo[k].r+=d.received_amount; });
+  const now=new Date(); const age={a:[0,0],b:[0,0],c:[0,0],d:[0,0]};
+  open.forEach(d=>{ const dt=cfParse(d.submitted_date); if(!dt) return; const days=Math.floor((now-dt)/864e5); const k=days<=30?'a':days<=60?'b':days<=90?'c':'d'; age[k][0]++; age[k][1]+=invNum(d); });
+  const days=paidRec.map(d=>{ const a=cfParse(d.submitted_date), b=cfParse(d.paid_date); return (a&&b)?Math.round((b-a)/864e5):null; }).filter(x=>x!=null);
+  const avgDays=days.length?Math.round(days.reduce((s,x)=>s+x,0)/days.length):null;
+  const card=(l,v,s,c)=>`<div class="stat-card"><div class="stat-label">${l}</div><div class="stat-val" style="color:${c||'var(--text)'}">${v}</div><div class="stat-sub">${s||''}</div></div>`;
+  const th='style="text-align:left;padding:6px 10px;font-size:10px;color:var(--muted);text-transform:uppercase"', thr='style="text-align:right;padding:6px 10px;font-size:10px;color:var(--muted);text-transform:uppercase"';
+  const td='style="padding:7px 10px;font-size:13px"', tdr='style="padding:7px 10px;font-size:13px;font-family:monospace;text-align:right"';
+  const methodRows=Object.entries(by).sort((a,b)=>b[1].b-a[1].b).map(([k,v])=>`<tr><td ${td}>${k}</td><td ${tdr}>${v.n}</td><td ${tdr}>${cfMoney(v.b)}</td><td ${tdr}>${cfMoney(v.r)}</td><td ${tdr} ><span style="color:${v.b-v.r>0.005?'var(--red)':'var(--green)'}">${cfMoney(v.b-v.r)}</span></td><td ${tdr}>${v.b?((v.b-v.r)/v.b*100).toFixed(2)+'%':'—'}</td></tr>`).join('')||`<tr><td colspan="6" style="padding:14px;color:var(--muted);font-size:12px">No payments recorded yet. Open an invoice and press 💵 Record payment.</td></tr>`;
+  const monthRows=Object.keys(mo).sort().reverse().map(k=>{const v=mo[k];return `<tr><td ${td}>${k}</td><td ${tdr}>${v.n}</td><td ${tdr}>${cfMoney(v.b)}</td><td ${tdr}>${cfMoney(v.r)}</td><td ${tdr}><span style="color:${v.b-v.r>0.005?'var(--red)':'var(--green)'}">${cfMoney(v.b-v.r)}</span></td></tr>`;}).join('');
+  root.innerHTML=`
+   <div style="font-size:13px;color:var(--muted);max-width:720px;margin-bottom:14px">Internal view — billed vs. what actually landed in the bank, by payment method and month. Record each payment from the invoice (Money → Invoices → open an invoice → 💵 Record payment). Card fee assumption: ${CF_PCT}% + ${cfMoney(CF_FIXED)}.</div>
+   <div class="stats-row" style="margin-bottom:18px">
+     ${card('Billed (payments logged)',cfMoney(billed),paidRec.length+' invoice'+(paidRec.length===1?'':'s'))}
+     ${card('Actually landed',cfMoney(landed),'real money in',landed?'var(--green)':'')}
+     ${card('Lost to fees',cfMoney(fees),billed?((fees/billed*100).toFixed(2)+'% of billed'):'—',fees>0.005?'var(--red)':'var(--green)')}
+     ${card('Still unpaid',cfMoney(openSum),open.length+' open invoice'+(open.length===1?'':'s'),'var(--accent)')}
+     ${card('Avg days to pay',avgDays==null?'—':avgDays,'invoice date → paid')}
+   </div>
+   ${(()=>{ const need=INVOICE_DATA.map((d,i)=>[d,i]).filter(x=>cfNeeds(x[0])); if(!need.length) return '<div style="font-size:12px;color:var(--green);margin-bottom:14px">✓ Every paid invoice has its payment info recorded.</div>'; return `<div style="border:1px solid var(--red);border-radius:8px;padding:12px 14px;margin-bottom:16px;background:#EF444412"><div style="font-weight:700;color:var(--red);margin-bottom:4px">⚠ ${need.length} paid invoice${need.length===1?'':'s'} need payment info</div><div style="font-size:12px;color:var(--steel);margin-bottom:8px">Record how each was paid and the amount that landed. These aren't in the totals below until you do.</div><div style="max-height:240px;overflow:auto">`+need.slice().sort((a,b)=>cfDateKey(b[0])-cfDateKey(a[0])).map(([d,i])=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--border)"><span style="font-size:13px;min-width:0"><b style="font-family:monospace">${d.invoice_number||'—'}</b> · ${d.client}<span style="color:var(--muted)"> · ${d.submitted_date||''}</span></span><span style="display:flex;gap:10px;align-items:center;white-space:nowrap"><span style="font-family:monospace;font-size:13px">${cfMoney(invNum(d))}</span><button class="btn btn-ghost admin-only" style="font-size:11px;padding:4px 10px" onclick="cfOpenPay(${i})">💵 Record</button></span></div>`).join('')+`</div></div>`; })()}
+   <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin:6px 0 8px">By payment method</div>
+   <div class="table-wrap" style="margin-bottom:18px"><table style="width:100%"><thead><tr><th ${th}>Method</th><th ${thr}>Count</th><th ${thr}>Billed</th><th ${thr}>Landed</th><th ${thr}>Fee lost</th><th ${thr}>Fee %</th></tr></thead><tbody>${methodRows}</tbody></table></div>
+   <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin:6px 0 8px">Money in by month</div>
+   <div class="table-wrap" style="margin-bottom:18px"><table style="width:100%"><thead><tr><th ${th}>Month</th><th ${thr}>Payments</th><th ${thr}>Billed</th><th ${thr}>Landed</th><th ${thr}>Fee lost</th></tr></thead><tbody>${monthRows||`<tr><td colspan="5" style="padding:14px;color:var(--muted);font-size:12px">Nothing yet.</td></tr>`}</tbody></table></div>
+   <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin:6px 0 8px">Waiting on clients (unpaid, by age)</div>
+   <div class="stats-row" style="margin-bottom:18px">
+     ${card('0–30 days',cfMoney(age.a[1]),age.a[0]+' inv')}${card('31–60 days',cfMoney(age.b[1]),age.b[0]+' inv','var(--accent)')}${card('61–90 days',cfMoney(age.c[1]),age.c[0]+' inv','var(--accent)')}${card('90+ days',cfMoney(age.d[1]),age.d[0]+' inv',age.d[1]?'var(--red)':'')}
+   </div>
+   <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin:6px 0 8px">Card price calculator (so Chase nets you the full invoice)</div>
+   <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:6px">
+     <div class="fg" style="margin:0"><label class="fl">Invoice amount $</label><input type="number" class="fi" id="cfCalcIn" step="0.01" placeholder="1000" oninput="cfCalc()"></div>
+     <div id="cfCalcOut" style="font-size:14px;padding-bottom:8px;color:var(--steel)">Enter an amount →</div>
+   </div>`;
+}
+function cfCalc(){ const v=parseFloat(document.getElementById('cfCalcIn').value); const o=document.getElementById('cfCalcOut'); if(!v){ o.textContent='Enter an amount →'; return; } const c=cfCardTotal(v); o.innerHTML='Card total <b style="font-family:monospace;color:var(--text)">'+cfMoney(c)+'</b> · fee added <b style="font-family:monospace">'+cfMoney(c-v)+'</b> · ACH/check/Zelle stays <b style="font-family:monospace">'+cfMoney(v)+'</b>'; }
+let cfPayIdx=null;
+function cfOpenPay(idx){
+  const d=INVOICE_DATA[idx]; if(!d) return; if(!d.id){ toast('Cannot record','This invoice has no saved record yet.'); return; }
+  cfPayIdx=idx; let m=document.getElementById('cfPayModal');
+  if(!m){ m=document.createElement('div'); m.id='cfPayModal'; m.className='overlay'; document.body.appendChild(m); }
+  const today=new Date().toISOString().slice(0,10);
+  m.innerHTML=`<div class="modal" style="max-width:420px"><div class="modal-title">Record payment — ${d.invoice_number||''}</div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:12px">${d.client} · billed ${invMoney(invNum(d))}</div>
+    <div class="fg"><label class="fl">How they paid</label><select class="fs" id="cfMethod" onchange="cfMethodChg()"><option>ACH</option><option>Card</option><option>Check</option><option>Zelle</option><option>Cash</option><option>Other</option></select></div>
+    <div class="fg"><label class="fl">Amount that landed in the account $</label><input type="number" step="0.01" class="fi" id="cfLanded" value="${d.received_amount!=null?d.received_amount:invNum(d).toFixed(2)}"></div>
+    <div class="fg"><label class="fl">Date it landed</label><input type="date" class="fi" id="cfDate" value="${d.paid_date||today}"></div>
+    <div style="font-size:11px;color:var(--muted);margin-bottom:12px">Fee lost = billed − landed. For ACH it should match the invoice.</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn btn-ghost" onclick="document.getElementById('cfPayModal').classList.remove('open')">Cancel</button><button class="btn btn-primary" onclick="cfSavePay()">Save payment</button></div></div>`;
+  if(d.pay_method) document.getElementById('cfMethod').value=d.pay_method;
+  m.classList.add('open');
+}
+function cfMethodChg(){ }
+async function cfSavePay(){
+  const d=INVOICE_DATA[cfPayIdx]; if(!d) return;
+  const method=document.getElementById('cfMethod').value, landed=parseFloat(document.getElementById('cfLanded').value), date=document.getElementById('cfDate').value;
+  if(isNaN(landed)||landed<0){ toast('Check amount','Enter the amount that landed.'); return; }
+  const info='Paid '+method+(date?' '+date:'');
+  const patch={pay_method:method,received_amount:landed,paid_date:date||null,status:'paid',paid_info:info};
+  try{ await sbPatch('invoices?id=eq.'+encodeURIComponent(d.id), patch); }
+  catch(e){ toast('Not saved','Could not save: '+String(e).substring(0,60)); return; }
+  d.pay_method=method; d.received_amount=landed; d.paid_date=date||''; d.status='paid'; d.paid_info=info;
+  document.getElementById('cfPayModal').classList.remove('open'); renderInvoices(); if(moneyTab==='cash') cfRender();
+  toast('Payment recorded', invMoney(landed)+' landed'+((invNum(d)-landed)>0.005?' · fee lost '+invMoney(invNum(d)-landed):''));
+}
 
 /* ===== INVOICE IMPORT (Money -> Invoices) — file-count + size guard ===== */
 const MAX_IMPORT_FILES = 20;
@@ -6629,7 +6735,8 @@ function rowToInvoice(r){
     bill_to:r.bill_to||'', venue:r.venue||'', service_dates:r.service_dates||'', terms:r.terms||'',
     po_number:r.po_number||'', rep:r.rep||'', subtotal:r.subtotal, adjustment_label:r.adjustment_label||'',
     adjustment_amount:r.adjustment_amount, tax_label:r.tax_label||'', tax_amount:r.tax_amount,
-    status:r.status||'unpaid', paid_info:r.paid_info||'', notes:r.notes||'', line_items:Array.isArray(li)?li:[]
+    status:r.status||'unpaid', paid_info:r.paid_info||'', notes:r.notes||'', line_items:Array.isArray(li)?li:[],
+    pay_method:r.pay_method||'', received_amount:(r.received_amount==null?null:Number(r.received_amount)), paid_date:r.paid_date||''
   };
 }
 function invoiceToRow(rec){
@@ -6779,7 +6886,7 @@ async function saveNewInvoice(){
   if(!rec.client){ toast('Missing client','Enter a client / bill-to name.'); return; }
   if(editingInvoiceIdx!=null){
     const old=INVOICE_DATA[editingInvoiceIdx]||{};
-    rec.id = old.id; rec.source_file = old.source_file || 'created-in-app';
+    rec.id = old.id; rec.source_file = old.source_file || 'created-in-app'; rec.pay_method=old.pay_method||''; rec.received_amount=old.received_amount==null?null:old.received_amount; rec.paid_date=old.paid_date||'';
     INVOICE_DATA[editingInvoiceIdx]=rec; renderInvoices();
     try{
       if(rec.id){ await sbPatch('invoices?id=eq.'+encodeURIComponent(rec.id), invoiceToRow(rec)); }
@@ -7402,10 +7509,11 @@ function psTechRows(){
         const per=pm[String(sl.tech)]||{}, L=csLine(sl,per);
         const o=by[sl.tech]||(by[sl.tech]={hrs:0,pay:0,bill:0,name:((per.first_name||'')+' '+(per.last_name||'')).trim()||'(unknown tech)'});
         o.hrs+=L.hrs; o.pay+=L.pay; o.bill+=L.bill;
+        (o.lines=o.lines||[]).push({day:d.label||'',pos:sl.pos||'',time:sl.time||'',hrs:L.hrs,rate:L.payRate,units:L.split?L.split.units:L.hrs,reg:L.split?L.split.reg:null,ot:L.split?L.split.ot:null,dt:L.split?L.split.dt:null,mini:!!(L.split&&L.split.mini),pay:Math.round(L.pay*100)/100});
       }));
     } finally { Object.assign(CS,keep); }
     const tp=r.data.techPaid||{};
-    Object.keys(by).forEach(tid=>out.push({sid:r.id,tid,job:r.name,due:r.due,name:by[tid].name,hrs:by[tid].hrs,pay:by[tid].pay,bill:by[tid].bill,paid:!!tp[tid],paidOn:tp[tid]||''}));
+    Object.keys(by).forEach(tid=>out.push({sid:r.id,tid,job:r.name,due:r.due,name:by[tid].name,hrs:by[tid].hrs,pay:by[tid].pay,bill:by[tid].bill,lines:by[tid].lines||[],paid:!!tp[tid],paidOn:tp[tid]||''}));
   });
   return out.sort((a,b)=>a.due-b.due||a.name.localeCompare(b.name));
 }
@@ -7432,9 +7540,14 @@ async function psTechPaid(sid,tid,paid){
     if(!sr||!sr[0]) throw new Error('Schedule not found');
     const data=typeof sr[0].data==='string'?JSON.parse(sr[0].data):(sr[0].data||{});
     data.techPaid=data.techPaid||{};
-    if(paid) data.techPaid[tid]='Paid '+psFmtShort(new Date()); else delete data.techPaid[tid];
+    if(paid){
+      const row=psTechRows().find(x=>String(x.sid)===String(sid)&&String(x.tid)===String(tid));
+      data.techPaid[tid]='Paid '+psFmtShort(new Date());
+      data.techPayDetail=data.techPayDetail||{};
+      data.techPayDetail[tid]={paid_on:new Date().toISOString(),method:'Direct deposit',hours:row?Math.round(row.hrs*100)/100:null,total:row?Math.round(row.pay*100)/100:null,lines:row?row.lines:[]};
+    } else { delete data.techPaid[tid]; if(data.techPayDetail) delete data.techPayDetail[tid]; }
     await sbPatch('crew_schedules?id=eq.'+encodeURIComponent(sid),{data});
-    toast(paid?'Tech marked paid':'Tech marked unpaid',''); renderPayouts();
+    toast(paid?'Tech marked paid':'Tech marked unpaid',paid?'They can now see the pay and calculation in the Tech Portal.':'Removed from the Tech Portal.'); renderPayouts();
   }catch(e){ toast('Could not update',String(e.message||e).slice(0,80)); }
 }
 function psTick(){ document.querySelectorAll('[data-psdue]').forEach(td=>{ const c=psCountdown(new Date(+td.dataset.psdue), td.dataset.pspaid==='1'); td.textContent=c.txt; td.style.color=c.col; }); }
