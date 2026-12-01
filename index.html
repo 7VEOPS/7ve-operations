@@ -828,12 +828,14 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
         <div id="tpTabBar" style="display:flex;gap:0;border-bottom:1px solid var(--border);margin-bottom:16px">
           <div class="tab active" onclick="tpTab('team',this)">Team &amp; Hours</div>
           <div class="tab" onclick="tpTab('shifts',this)">Shift Log</div>
+          <div class="tab" onclick="tpTab('paystat',this)">Pay Status <span id="psStatBadge" style="display:none;margin-left:6px;font-size:10px;font-weight:700;padding:1px 7px;border-radius:9px;background:var(--red);color:#fff"></span></div>
           <div class="tab" onclick="tpTab('gear',this)">Tech Gear</div>
           <div class="tab" onclick="tpTab('skills',this)">Skills</div>
           <div class="tab" onclick="tpTab('info',this)">Travel &amp; Info</div>
         </div>
         <div id="tpPane-team"></div>
         <div id="tpPane-shifts" style="display:none"></div>
+        <div id="tpPane-paystat" style="display:none"></div>
         <div id="tpPane-gear" style="display:none"></div>
         <div id="tpPane-skills" style="display:none"></div>
         <div id="tpPane-info" style="display:none"></div>
@@ -955,6 +957,7 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
           <div class="tab" onclick="setMoneyTab('payouts',this)">⏳ Payouts</div>
           <div class="tab" onclick="setMoneyTab('tax',this)">🧾 Tax &amp; Expenses</div>
           <div class="tab" onclick="setMoneyTab('cash',this)">💸 Cash &amp; Fees</div>
+          <div class="tab" onclick="setMoneyTab('labor',this)">👷 Labor</div>
         </div>
 
         <!-- SHOW COSTS TAB -->
@@ -1088,6 +1091,8 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
             <th style="text-align:left">Technician</th><th style="text-align:left">Job</th><th style="text-align:right">Hours</th><th style="text-align:left">Due</th><th style="text-align:left">Countdown</th><th style="text-align:right">Billed</th><th style="text-align:right">Tech paid</th><th style="text-align:right">7VE keeps</th><th></th>
           </tr></thead><tbody id="psTechBody"><tr><td colspan=7 style="color:var(--muted);padding:16px">Loading…</td></tr></tbody></table></div>
         </div>
+
+<div id="moneyTab-labor" style="display:none"><div id="lbRoot" style="padding:2px 0"></div></div>
 
 <div id="moneyTab-cash" style="display:none"><div id="cfRoot" style="padding:2px 0"></div></div>
 
@@ -3760,9 +3765,10 @@ let tpTimer=null, tpData={roster:[],clock:[],gear:[],skills:[]};
 function tpEsc(v){return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function tpFmtH(ms){const m=Math.max(0,Math.round(ms/60000));return Math.floor(m/60)+'h '+String(m%60).padStart(2,'0')+'m';}
 function tpTab(name,el){
-  ['team','shifts','gear','skills','info'].forEach(t=>{document.getElementById('tpPane-'+t).style.display=t===name?'block':'none';});
+  ['team','shifts','paystat','gear','skills','info'].forEach(t=>{const e=document.getElementById('tpPane-'+t); if(e) e.style.display=t===name?'block':'none';});
   document.querySelectorAll('#tpTabBar .tab').forEach(t=>t.classList.remove('active'));
   if(el)el.classList.add('active');
+  if(name==='paystat') psStatLoad();
 }
 function tpMsg(t){const b=document.getElementById('tpMsg');if(!t){b.style.display='none';return;}b.textContent=t;b.style.display='block';}
 let tpReqs=[]; let tpInfo=null;
@@ -5578,6 +5584,8 @@ function setMoneyTab(tab, el) {
   if (tab === 'tax') taxLoad();
   var _mc=document.getElementById('moneyTab-cash'); if(_mc) _mc.style.display = tab === 'cash' ? 'block' : 'none';
   if (tab === 'cash') cfShow();
+  var _ml=document.getElementById('moneyTab-labor'); if(_ml) _ml.style.display = tab === 'labor' ? 'block' : 'none';
+  if (tab === 'labor') lbRender();
 }
 
 function setPayTypeFilter(el, val) {
@@ -6267,6 +6275,92 @@ function renderInvoices(){
 }
 
 
+
+/*PSTAT_MARK*//* ===== PAY STATUS (Tech Portal tab) + LABOR (Show Finance tab) — per schedule, per person ===== */
+let PSTAT_FILTER='unpaid', PSTAT_CLOCKS=[], PSTAT_ROSTER=[];
+function psStDay(label,fallbackYear){ const m=String(label||'').match(/(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/); if(!m) return null; let y=m[3]?+m[3]:fallbackYear; if(y<100) y+=2000; return y+'-'+String(+m[1]).padStart(2,'0')+'-'+String(+m[2]).padStart(2,'0'); }
+function psStLocalKey(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+async function psStLoadData(){
+  if(!(people||[]).length){ try{ await loadPeople(); }catch(e){} }
+  await renderPayouts();
+  try{ const o=await tceRpc('tp_overview'); PSTAT_CLOCKS=o.clock||[]; PSTAT_ROSTER=o.roster||[]; }catch(e){ PSTAT_CLOCKS=[]; PSTAT_ROSTER=[]; }
+  const emailOf={}; (people||[]).forEach(p=>{ emailOf[String(p.id)]=String(p.email||'').toLowerCase(); });
+  const uidByEmail={}; PSTAT_ROSTER.forEach(r=>{ if(r.email&&r.auth_user_id) uidByEmail[String(r.email).toLowerCase()]=r.auth_user_id; });
+  const rows=psTechRows().map(r=>{
+    const sched=(PS_ROWS||[]).find(x=>String(x.id)===String(r.sid)); const yr=sched?new Date(sched.created).getFullYear():new Date().getFullYear();
+    const days=(r.lines||[]).map(l=>psStDay(l.day,yr)).filter(Boolean);
+    const uid=uidByEmail[emailOf[String(r.tid)]||''];
+    let clocked=0, daysClocked=new Set();
+    if(uid){ PSTAT_CLOCKS.forEach(c=>{ if(c.tech_user_id!==uid||!c.clock_out_at) return; const k=psStLocalKey(new Date(c.clock_in_at)); if(days.indexOf(k)>=0){ clocked+=(new Date(c.clock_out_at)-new Date(c.clock_in_at))/36e5; daysClocked.add(k); } }); }
+    const roles=[...new Set((r.lines||[]).map(l=>l.pos).filter(Boolean))];
+    return Object.assign({},r,{roles,clocked,daysClocked:daysClocked.size,nDays:days.length,hasPortal:!!uid});
+  });
+  return rows;
+}
+async function psStatLoad(){
+  const box=document.getElementById('tpPane-paystat'); if(!box) return;
+  box.innerHTML='<div style="padding:20px;color:var(--muted)">Loading pay status…</div>';
+  let rows; try{ rows=await psStLoadData(); }catch(e){ box.innerHTML='<div style="padding:20px;color:var(--red)">Could not load: '+tpEsc(String(e.message||e).slice(0,100))+'</div>'; return; }
+  window.__psStatRows=rows; psStatDraw();
+}
+function psStatSetFilter(f){ PSTAT_FILTER=f; psStatDraw(); }
+function psStatBadge(rows){ const n=rows.filter(r=>!r.paid).length; const b=document.getElementById('psStatBadge'); if(b){ b.textContent=n; b.style.display=n?'inline-block':'none'; } }
+function psStatDraw(){
+  const box=document.getElementById('tpPane-paystat'); if(!box) return; const all=window.__psStatRows||[]; psStatBadge(all);
+  const unpaid=all.filter(r=>!r.paid), paid=all.filter(r=>r.paid);
+  const sum=a=>a.reduce((s,r)=>s+r.pay,0);
+  const rows=all.filter(r=>PSTAT_FILTER==='all'?true:PSTAT_FILTER==='paid'?r.paid:!r.paid);
+  const bySched={}; rows.forEach(r=>{ (bySched[r.sid]=bySched[r.sid]||{name:r.job,due:r.due,rows:[]}).rows.push(r); });
+  const chip=(k,l)=>'<span class="chip'+(PSTAT_FILTER===k?' active':'')+'" onclick="psStatSetFilter(\''+k+'\')">'+l+'</span>';
+  const card=(l,v,s,c)=>'<div class="stat-card"><div class="stat-label">'+l+'</div><div class="stat-val" style="color:'+(c||'var(--text)')+'">'+v+'</div><div class="stat-sub">'+s+'</div></div>';
+  let h='<div style="font-size:13px;color:var(--muted);max-width:720px;margin-bottom:12px">Every person on every crew schedule, with what they should receive. Press <b>Mark paid</b> when you have paid them. It then shows in their Tech Portal as paid, with the job, their role and how the amount was calculated.</div>'
+   +'<div class="stats-row" style="margin-bottom:14px">'+card('Owed to techs',psMoney(sum(unpaid)),unpaid.length+' unpaid line'+(unpaid.length===1?'':'s'),'#FFD43B')+card('Paid out',psMoney(sum(paid)),paid.length+' line'+(paid.length===1?'':'s'),'var(--green)')+'</div>'
+   +'<div class="filter-bar" style="margin-bottom:12px">'+chip('unpaid','Unpaid')+chip('paid','Paid')+chip('all','All')+'</div>';
+  const th='style="text-align:left;padding:6px 10px;font-size:10px;color:var(--muted);text-transform:uppercase"', thr='style="text-align:right;padding:6px 10px;font-size:10px;color:var(--muted);text-transform:uppercase"';
+  const ids=Object.keys(bySched).sort((a,b)=>bySched[a].due-bySched[b].due);
+  if(!ids.length) h+='<div style="padding:28px;text-align:center;color:var(--muted);border:1px dashed var(--border);border-radius:10px">Nothing here.</div>';
+  ids.forEach(sid=>{
+    const g=bySched[sid], full=all.filter(r=>String(r.sid)===String(sid)), np=full.filter(r=>r.paid).length;
+    h+='<div style="border:1px solid var(--border);border-radius:10px;margin-bottom:14px;overflow:hidden"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;background:var(--bg-input)"><div><b>'+tpEsc(g.name)+'</b><div style="font-size:11px;color:var(--muted)">Due '+psFmtShort(g.due)+' · <b style="color:'+(np===full.length?'var(--green)':'var(--accent)')+'">'+np+' of '+full.length+' paid</b> · labor '+psMoney(sum(full))+'</div></div>'
+     +(full.some(r=>!r.paid)?'<button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 12px" onclick="psStatPaidAll(\''+sid+'\')">✅ Mark everyone paid</button>':'')+'</div>'
+     +'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th '+th+'>Person</th><th '+th+'>Role</th><th '+thr+'>Sched. hrs</th><th '+thr+'>Clocked</th><th '+thr+'>Amount</th><th '+th+'>Status</th><th></th></tr></thead><tbody>'
+     +g.rows.map(r=>{
+        const ck=!r.hasPortal?'<span style="color:var(--muted)" title="No portal login matched by email">no portal</span>':(r.clocked>0?r.clocked.toFixed(1)+' h <span style="color:var(--muted);font-size:10px">('+r.daysClocked+'/'+r.nDays+' days)</span>':'<span style="color:var(--muted)">0 / '+r.nDays+' days</span>');
+        const st=r.paid?'<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:rgba(34,197,94,.15);color:#22c55e">PAID</span>'+(r.paidOn?'<div style="font-size:10px;color:var(--muted)">'+tpEsc(r.paidOn)+'</div>':''):'<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:rgba(232,163,61,.15);color:#e8a33d">UNPAID</span>';
+        return '<tr style="border-top:1px solid var(--border)"><td style="padding:8px 10px;font-size:13px"><b>'+tpEsc(r.name)+'</b></td><td style="padding:8px 10px;font-size:12px;color:var(--steel)">'+tpEsc(r.roles.join(', ')||'—')+'</td><td style="padding:8px 10px;text-align:right;font-family:monospace;font-size:12px">'+r.hrs.toFixed(1)+'</td><td style="padding:8px 10px;text-align:right;font-size:12px">'+ck+'</td><td style="padding:8px 10px;text-align:right;font-family:monospace;font-weight:700;color:#FFD43B">'+psMoney(r.pay)+'</td><td style="padding:8px 10px">'+st+'</td><td style="padding:8px 10px;text-align:right"><button class="btn btn-ghost admin-only" style="font-size:11px;padding:4px 10px" onclick="psStatToggle(\''+r.sid+'\',\''+r.tid+'\','+(r.paid?'false':'true')+')">'+(r.paid?'Mark unpaid':'Mark paid')+'</button></td></tr>';
+      }).join('')+'</tbody></table></div></div>';
+  });
+  box.innerHTML=h;
+}
+async function psStatToggle(sid,tid,paid){ await psTechPaid(sid,tid,paid); await psStatLoad(); }
+async function psStatPaidAll(sid){
+  try{
+    const todo=(window.__psStatRows||[]).filter(r=>String(r.sid)===String(sid)&&!r.paid); if(!todo.length) return;
+    const sr=await sbGet('crew_schedules?id=eq.'+encodeURIComponent(sid)+'&select=data'); if(!sr||!sr[0]) throw new Error('Schedule not found');
+    const data=typeof sr[0].data==='string'?JSON.parse(sr[0].data):(sr[0].data||{});
+    data.techPaid=data.techPaid||{}; data.techPayDetail=data.techPayDetail||{};
+    todo.forEach(r=>{ data.techPaid[r.tid]='Paid '+psFmtShort(new Date()); data.techPayDetail[r.tid]={paid_on:new Date().toISOString(),method:'Direct deposit',hours:Math.round(r.hrs*100)/100,total:Math.round(r.pay*100)/100,lines:r.lines||[]}; });
+    await sbPatch('crew_schedules?id=eq.'+encodeURIComponent(sid),{data});
+    toast('Marked paid',todo.length+' tech'+(todo.length===1?'':'s')+' — now visible in their Tech Portal.'); await psStatLoad();
+  }catch(e){ toast('Could not update',String(e.message||e).slice(0,80)); }
+}
+/* ---- Show Finance → Labor ---- */
+async function lbRender(){
+  const root=document.getElementById('lbRoot'); if(!root) return; root.innerHTML='<div style="padding:20px;color:var(--muted)">Loading labor…</div>';
+  let rows; try{ rows=await psStLoadData(); }catch(e){ root.innerHTML='<div style="padding:20px;color:var(--red)">Could not load labor.</div>'; return; }
+  const sum=a=>a.reduce((s,r)=>s+r.pay,0), paid=rows.filter(r=>r.paid), owed=rows.filter(r=>!r.paid);
+  const card=(l,v,s,c)=>'<div class="stat-card"><div class="stat-label">'+l+'</div><div class="stat-val" style="color:'+(c||'var(--text)')+'">'+v+'</div><div class="stat-sub">'+s+'</div></div>';
+  const th='style="text-align:left;padding:6px 10px;font-size:10px;color:var(--muted);text-transform:uppercase"', thr='style="text-align:right;padding:6px 10px;font-size:10px;color:var(--muted);text-transform:uppercase"';
+  const td='style="padding:7px 10px;font-size:13px"', tdr='style="padding:7px 10px;font-size:13px;font-family:monospace;text-align:right"';
+  const byShow={}, byTech={};
+  rows.forEach(r=>{ const s=byShow[r.sid]||(byShow[r.sid]={name:r.job,due:r.due,n:0,np:0,tot:0,paid:0}); s.n++; s.tot+=r.pay; if(r.paid){ s.np++; s.paid+=r.pay; } const t=byTech[r.name]||(byTech[r.name]={paid:0,owed:0,n:0}); t.n++; if(r.paid) t.paid+=r.pay; else t.owed+=r.pay; });
+  root.innerHTML='<div style="font-size:13px;color:var(--muted);max-width:720px;margin-bottom:14px">Labor cost by crew schedule — what is paid and what is still owed. Manage who is paid in Tech Portal → Pay Status.</div>'
+   +'<div class="stats-row" style="margin-bottom:18px">'+card('Total labor',psMoney(sum(rows)),rows.length+' tech line'+(rows.length===1?'':'s'))+card('Paid out',psMoney(sum(paid)),paid.length+' paid','var(--green)')+card('Still owed',psMoney(sum(owed)),owed.length+' unpaid','#FFD43B')+'</div>'
+   +'<div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin:6px 0 8px">By show</div><div class="table-wrap" style="margin-bottom:18px"><table style="width:100%"><thead><tr><th '+th+'>Show</th><th '+thr+'>Paid</th><th '+thr+'>Labor</th><th '+thr+'>Paid $</th><th '+thr+'>Owed $</th></tr></thead><tbody>'
+   +Object.keys(byShow).sort((a,b)=>byShow[b].due-byShow[a].due).map(k=>{const s=byShow[k];return '<tr><td '+td+'>'+tpEsc(s.name)+'</td><td '+tdr+'>'+s.np+'/'+s.n+'</td><td '+tdr+'>'+psMoney(s.tot)+'</td><td '+tdr+'><span style="color:var(--green)">'+psMoney(s.paid)+'</span></td><td '+tdr+'><span style="color:'+(s.tot-s.paid>0.005?'#FFD43B':'var(--muted)')+'">'+psMoney(s.tot-s.paid)+'</span></td></tr>';}).join('')+'</tbody></table></div>'
+   +'<div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin:6px 0 8px">By technician</div><div class="table-wrap"><table style="width:100%"><thead><tr><th '+th+'>Technician</th><th '+thr+'>Shows</th><th '+thr+'>Paid $</th><th '+thr+'>Owed $</th></tr></thead><tbody>'
+   +Object.keys(byTech).sort((a,b)=>byTech[b].owed-byTech[a].owed||byTech[b].paid-byTech[a].paid).map(k=>{const t=byTech[k];return '<tr><td '+td+'>'+tpEsc(k)+'</td><td '+tdr+'>'+t.n+'</td><td '+tdr+'><span style="color:var(--green)">'+psMoney(t.paid)+'</span></td><td '+tdr+'><span style="color:'+(t.owed>0.005?'#FFD43B':'var(--muted)')+'">'+psMoney(t.owed)+'</span></td></tr>';}).join('')+'</tbody></table></div>';
+}
 
 /* ===== CASH & FEES (internal) — what clients billed vs what actually landed ===== */
 const CF_PCT = 3.5, CF_FIXED = 0.10;
