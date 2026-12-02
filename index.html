@@ -828,6 +828,7 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
         <div id="tpTabBar" style="display:flex;gap:0;border-bottom:1px solid var(--border);margin-bottom:16px">
           <div class="tab active" onclick="tpTab('team',this)">Team &amp; Hours</div>
           <div class="tab" onclick="tpTab('shifts',this)">Shift Log</div>
+          <div class="tab" onclick="tpTab('shiftreq',this)">Shift Requests <span id="srBadge" style="display:none;margin-left:6px;font-size:10px;font-weight:700;padding:1px 7px;border-radius:9px;background:var(--red);color:#fff"></span></div>
           <div class="tab" onclick="tpTab('paystat',this)">Pay Status <span id="psStatBadge" style="display:none;margin-left:6px;font-size:10px;font-weight:700;padding:1px 7px;border-radius:9px;background:var(--red);color:#fff"></span></div>
           <div class="tab" onclick="tpTab('gear',this)">Tech Gear</div>
           <div class="tab" onclick="tpTab('skills',this)">Skills</div>
@@ -835,6 +836,7 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
         </div>
         <div id="tpPane-team"></div>
         <div id="tpPane-shifts" style="display:none"></div>
+        <div id="tpPane-shiftreq" style="display:none"></div>
         <div id="tpPane-paystat" style="display:none"></div>
         <div id="tpPane-gear" style="display:none"></div>
         <div id="tpPane-skills" style="display:none"></div>
@@ -1431,6 +1433,34 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
 
 
 <!-- ADD WORKSPACE MODAL -->
+<div class="overlay" id="srModal">
+  <div class="modal" style="max-width:520px">
+    <div class="modal-hdr"><div class="modal-title">New shift request</div><button class="modal-close" onclick="closeModal('srModal')">×</button></div>
+    <div class="modal-body">
+      <div class="fg"><label class="fl">Show / shift name *</label><input type="text" class="fi" id="srTitle" placeholder="e.g. Hilton Ballroom load-in"></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div class="fg"><label class="fl">Date *</label><input type="date" class="fi" id="srDate"></div>
+        <div class="fg"><label class="fl">Through (multi-day, optional)</label><input type="date" class="fi" id="srEnd"></div>
+        <div class="fg"><label class="fl">Start time</label><input type="time" class="fi" id="srStart"></div>
+        <div class="fg"><label class="fl">End time</label><input type="time" class="fi" id="srEndT"></div>
+      </div>
+      <div class="fg"><label class="fl">Location</label><input type="text" class="fi" id="srLoc" placeholder="Venue and city"></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div class="fg"><label class="fl">Role</label><input type="text" class="fi" id="srRole" placeholder="e.g. A2, Lighting tech"></div>
+        <div class="fg"><label class="fl">Slots needed</label><input type="number" min="1" class="fi" id="srSlots" value="1"></div>
+      </div>
+      <div class="fg"><label class="fl">Pay (shown to techs)</label><input type="text" class="fi" id="srPay" placeholder="e.g. $35/hr, 5-hr minimum"></div>
+      <div class="fg"><label class="fl">Notes</label><textarea class="fi" id="srNotes" rows="2" placeholder="Parking, dress code, call time details"></textarea></div>
+      <div class="fg"><label class="fl">Send to</label>
+        <label style="display:block;font-size:13px;margin:4px 0"><input type="radio" name="srWho" value="all" checked onchange="srWhoChange()"> All technicians with a portal login</label>
+        <label style="display:block;font-size:13px;margin:4px 0"><input type="radio" name="srWho" value="pick" onchange="srWhoChange()"> Pick technicians</label>
+        <div id="srPick" style="display:none;max-height:150px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:6px 10px;margin-top:6px"></div>
+      </div>
+    </div>
+    <div class="modal-ftr"><button class="btn btn-ghost" onclick="closeModal('srModal')">Cancel</button><button class="btn btn-primary" onclick="srSave()">Send request</button></div>
+  </div>
+</div>
+
 <div class="overlay" id="addWsModal">
   <div class="modal" style="max-width:400px">
     <div class="modal-hdr">
@@ -3765,10 +3795,11 @@ let tpTimer=null, tpData={roster:[],clock:[],gear:[],skills:[]};
 function tpEsc(v){return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function tpFmtH(ms){const m=Math.max(0,Math.round(ms/60000));return Math.floor(m/60)+'h '+String(m%60).padStart(2,'0')+'m';}
 function tpTab(name,el){
-  ['team','shifts','paystat','gear','skills','info'].forEach(t=>{const e=document.getElementById('tpPane-'+t); if(e) e.style.display=t===name?'block':'none';});
+  ['team','shifts','shiftreq','paystat','gear','skills','info'].forEach(t=>{const e=document.getElementById('tpPane-'+t); if(e) e.style.display=t===name?'block':'none';});
   document.querySelectorAll('#tpTabBar .tab').forEach(t=>t.classList.remove('active'));
   if(el)el.classList.add('active');
   if(name==='paystat') psStatLoad();
+  if(name==='shiftreq') srLoad();
 }
 function tpMsg(t){const b=document.getElementById('tpMsg');if(!t){b.style.display='none';return;}b.textContent=t;b.style.display='block';}
 let tpReqs=[]; let tpInfo=null;
@@ -6275,6 +6306,73 @@ function renderInvoices(){
 }
 
 
+
+/*SR_MARK*//* ===== SHIFT REQUESTS (Tech Portal tab) ===== */
+let SR_LIST=[];
+function srRoster(){ try{ return (tpData&&tpData.roster||[]).filter(r=>r.auth_user_id); }catch(e){ return []; } }
+function srFmtDate(s){ if(!s) return ''; const d=new Date(String(s).slice(0,10)+'T12:00:00'); return isNaN(d)?String(s):d.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}); }
+function srFmtTime(s){ const m=String(s||'').match(/^(\d{1,2}):(\d{2})/); if(!m) return ''; let h=+m[1]; const ap=h>=12?'PM':'AM'; h=h%12||12; return h+':'+m[2]+' '+ap; }
+function srWhen(r){ let w=srFmtDate(r.shift_date)+(r.end_date&&r.end_date!==r.shift_date?' → '+srFmtDate(r.end_date):''); const a=srFmtTime(r.start_time), b=srFmtTime(r.end_time); if(a) w+=' · '+a+(b?' – '+b:''); return w; }
+function srWhoChange(){ const pick=document.querySelector('input[name=srWho]:checked').value==='pick'; document.getElementById('srPick').style.display=pick?'block':'none'; }
+function srOpen(){
+  ['srTitle','srDate','srEnd','srStart','srEndT','srLoc','srRole','srPay','srNotes'].forEach(i=>{ document.getElementById(i).value=''; });
+  document.getElementById('srSlots').value='1';
+  document.querySelector('input[name=srWho][value=all]').checked=true;
+  document.getElementById('srPick').innerHTML=srRoster().map(r=>'<label style="display:block;font-size:13px;padding:3px 0"><input type="checkbox" class="srPickCk" value="'+tpEsc(r.auth_user_id)+'"> '+tpEsc(r.full_name)+'</label>').join('')||'<div style="color:var(--muted);font-size:12px">No technicians have portal logins yet.</div>';
+  srWhoChange(); openModal('srModal');
+}
+async function srSave(){
+  const v=i=>document.getElementById(i).value.trim();
+  if(!v('srTitle')||!v('srDate')){ toast('Missing info','Add a show name and a date.'); return; }
+  if(v('srEnd')&&v('srEnd')<v('srDate')){ toast('Check the dates','"Through" has to be on or after the date.'); return; }
+  let inv=null;
+  if(document.querySelector('input[name=srWho]:checked').value==='pick'){
+    inv=[...document.querySelectorAll('.srPickCk:checked')].map(c=>c.value);
+    if(!inv.length){ toast('Pick someone','Choose at least one technician, or send to all.'); return; }
+  }
+  const p={title:v('srTitle'),shift_date:v('srDate'),end_date:v('srEnd'),start_time:v('srStart'),end_time:v('srEndT'),location:v('srLoc'),role:v('srRole'),pay_note:v('srPay'),notes:v('srNotes'),slots:v('srSlots')||'1',invitees:inv,by:(currentUser&&currentUser.email)||'admin'};
+  try{ await tceRpc('sr_create',{p:p}); closeModal('srModal'); toast('Shift request sent','It now shows on each technician’s Schedule tab.'); srLoad(); }
+  catch(e){ toast('Not saved',String(e.message||e).slice(0,120)); }
+}
+async function srLoad(){
+  const box=document.getElementById('tpPane-shiftreq'); if(!box) return;
+  box.innerHTML='<div style="padding:20px;color:var(--muted)">Loading shift requests…</div>';
+  try{ if(!srRoster().length) await tpLoad(); }catch(e){}
+  try{ SR_LIST=(await tceRpc('sr_admin_list'))||[]; }catch(e){ box.innerHTML='<div style="padding:20px;color:var(--red)">Could not load: '+tpEsc(String(e.message||e).slice(0,120))+'</div>'; return; }
+  srDraw();
+}
+function srDraw(){
+  const box=document.getElementById('tpPane-shiftreq'); if(!box) return;
+  const roster=srRoster(), name={}; roster.forEach(r=>{ name[r.auth_user_id]=r.full_name; });
+  const need=SR_LIST.filter(r=>r.status==='open'&&Object.values(r.responses||{}).some(x=>x.answer==='accepted')&&(r.confirmed||[]).length<r.slots).length;
+  const b=document.getElementById('srBadge'); if(b){ b.textContent=need; b.style.display=need?'inline-block':'none'; }
+  const chip=(txt,c,bg)=>'<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:'+bg+';color:'+c+'">'+txt+'</span>';
+  let h='<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><div style="font-size:13px;color:var(--muted);max-width:620px">Send a shift to your technicians. They accept or decline from the Schedule tab in their portal. Tick the people you want and press <b>Confirm</b> — confirmed techs see it as accepted, and everyone else sees the slot is filled.</div><button class="btn btn-primary admin-only" onclick="srOpen()">+ New shift request</button></div>';
+  if(!SR_LIST.length) h+='<div style="padding:28px;text-align:center;color:var(--muted);border:1px dashed var(--border);border-radius:10px">No shift requests yet. Press <b>+ New shift request</b> to send one.</div>';
+  SR_LIST.forEach(r=>{
+    const inv=r.invitees||roster.map(x=>x.auth_user_id), conf=r.confirmed||[], resp=r.responses||{};
+    const st=r.status==='cancelled'?chip('CANCELLED','#9aa3ad','rgba(154,163,173,.15)'):r.status==='filled'?chip('FILLED','#22c55e','rgba(34,197,94,.15)'):chip('OPEN · '+conf.length+'/'+r.slots+' confirmed','#e8a33d','rgba(232,163,61,.15)');
+    h+='<div style="border:1px solid var(--border);border-radius:10px;margin-bottom:14px;overflow:hidden"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;padding:10px 14px;background:var(--bg-input)"><div><b>'+tpEsc(r.title)+'</b> '+st+'<div style="font-size:12px;color:var(--muted);margin-top:2px">'+tpEsc(srWhen(r))+(r.location?' · '+tpEsc(r.location):'')+(r.role?' · '+tpEsc(r.role):'')+(r.pay_note?' · '+tpEsc(r.pay_note):'')+'</div></div>'
+      +(r.status!=='cancelled'?'<div style="display:flex;gap:6px"><button class="btn btn-primary admin-only" style="font-size:11px;padding:5px 12px" onclick="srConfirm(\''+r.id+'\')">Confirm selected</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 12px" onclick="srCancel(\''+r.id+'\')">Cancel request</button></div>':'')+'</div><div>';
+    if(!inv.length) h+='<div style="padding:10px 14px;color:var(--muted);font-size:12px">No technicians to show.</div>';
+    inv.forEach(u=>{
+      const a=(resp[u]||{}).answer, isC=conf.indexOf(u)>=0;
+      const s=isC?chip('CONFIRMED','#22c55e','rgba(34,197,94,.15)'):a==='accepted'?chip('ACCEPTED','#3ba3ff','rgba(59,163,255,.15)'):a==='denied'?chip('DECLINED','#ef4444','rgba(239,68,68,.15)'):chip('NO REPLY','#9aa3ad','rgba(154,163,173,.15)');
+      h+='<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--border);font-size:13px"><label style="display:flex;align-items:center;gap:8px">'+(r.status!=='cancelled'&&(a==='accepted'||isC)?'<input type="checkbox" class="srCk-'+r.id+'" value="'+tpEsc(u)+'"'+(isC?' checked':'')+'>':'<span style="width:13px;display:inline-block"></span>')+tpEsc(name[u]||'Technician')+'</label>'+s+'</div>';
+    });
+    h+='</div>'+(r.notes?'<div style="padding:8px 14px;border-top:1px solid var(--border);font-size:12px;color:var(--muted)">'+tpEsc(r.notes)+'</div>':'')+'</div>';
+  });
+  box.innerHTML=h;
+}
+async function srConfirm(id){
+  const uids=[...document.querySelectorAll('.srCk-'+id+':checked')].map(c=>c.value);
+  try{ await tceRpc('sr_confirm',{p_id:id,p_uids:uids}); toast(uids.length?'Confirmed':'Cleared',uids.length?uids.length+' tech'+(uids.length===1?'':'s')+' confirmed — others will see the slot is filled.':'No one confirmed for this shift.'); srLoad(); }
+  catch(e){ toast('Not saved',String(e.message||e).slice(0,120)); }
+}
+async function srCancel(id){
+  try{ await tceRpc('sr_cancel',{p_id:id}); toast('Request cancelled','It no longer shows for technicians.'); srLoad(); }
+  catch(e){ toast('Not saved',String(e.message||e).slice(0,120)); }
+}
 
 /*PSTAT_MARK*//* ===== PAY STATUS (Tech Portal tab) + LABOR (Show Finance tab) — per schedule, per person ===== */
 let PSTAT_FILTER='unpaid', PSTAT_CLOCKS=[], PSTAT_ROSTER=[];
