@@ -560,7 +560,7 @@ function renderContent(){
   if(activeTab === 'skills') loadSkillsList();
   if(activeTab === 'info') loadTechProfile();
   if(activeTab === 'gear') loadGearList();
-  if(activeTab === 'schedule'){ loadAvailabilityList(); loadClockStatus(); }
+  if(activeTab === 'schedule'){ loadAvailabilityList(); loadClockStatus(); loadShiftRequests(); }
   if(activeTab !== 'schedule' && clockTickTimer){ clearInterval(clockTickTimer); clockTickTimer = null; }
   if(activeTab === 'chat') loadCrewFeed();
 }
@@ -840,6 +840,7 @@ async function loadGearList(){
 }
 function scheduleView(){
   return head('04 · Calendar', 'Schedule', 'View confirmed shifts and post your availability for the month — stays in sync with the admin schedule builder.') + `
+    <div id="shift-requests"></div>
     <div class="card" id="clock-card" style="text-align:center; padding:20px;"><p class="section-sub">Loading clock status\u2026</p></div>
     <h4 style="margin:20px 0 10px;color:var(--dim);font-size:13px;font-family:var(--mono);text-transform:uppercase;letter-spacing:.08em;">Recent Shifts</h4>
     <div id="shift-history"><div class="empty-state"><p>Loading\u2026</p></div></div>
@@ -851,6 +852,36 @@ function scheduleView(){
     </div>
     <button class="btn-primary" id="add-availability-btn" style="margin-bottom:16px;">+ Post Availability</button>
     <div id="availability-list"><div class="empty-state"><p>Loading…</p></div></div>`;
+}
+
+
+/* ---- Shift requests from 7VE: accept / decline, then see the confirmed result ---- */
+function srEsc(v){ return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function srDate(s){ if(!s) return ''; const d=new Date(String(s).slice(0,10)+'T12:00:00'); return isNaN(d)?String(s):d.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}); }
+function srTime(s){ const m=String(s||'').match(/^(\d{1,2}):(\d{2})/); if(!m) return ''; let h=+m[1]; const ap=h>=12?'PM':'AM'; h=h%12||12; return h+':'+m[2]+' '+ap; }
+async function loadShiftRequests(){
+  const wrap=document.getElementById('shift-requests'); if(!wrap) return;
+  try{
+    const client=await getSupabaseClient(); const r=await client.rpc('tp_my_shift_requests'); if(r.error) throw r.error;
+    const list=r.data||[]; if(!list.length){ wrap.innerHTML=''; return; }
+    const pill=(t,c,bg)=>'<span style="font-size:11px;font-weight:700;padding:3px 10px;border-radius:10px;background:'+bg+';color:'+c+'">'+t+'</span>';
+    wrap.innerHTML='<h4 style="margin:0 0 10px;color:var(--dim);font-size:13px;font-family:var(--mono);text-transform:uppercase;letter-spacing:.08em;">Shift Requests</h4>'+list.map(s=>{
+      const when=srDate(s.shift_date)+(s.end_date&&s.end_date!==s.shift_date?' \u2192 '+srDate(s.end_date):'')+(s.start_time?' \u00b7 '+srTime(s.start_time)+(s.end_time?' \u2013 '+srTime(s.end_time):''):'');
+      let foot;
+      if(s.confirmed_me) foot='<div style="margin-top:10px">'+pill('ACCEPTED \u2713 CONFIRMED','#22c55e','rgba(34,197,94,.15)')+'<div class="section-sub" style="margin-top:6px;">You\u2019re on this one. See you there.</div></div>';
+      else if(s.filled) foot='<div style="margin-top:10px">'+pill('SLOT FILLED','#9aa3ad','rgba(154,163,173,.15)')+'<div class="section-sub" style="margin-top:6px;">This one\u2019s covered. See you on the next one.</div></div>';
+      else if(s.my_answer==='accepted') foot='<div style="margin-top:10px">'+pill('YOU ACCEPTED','#3ba3ff','rgba(59,163,255,.15)')+'<div class="section-sub" style="margin-top:6px;">Waiting for 7VE to confirm the slot.</div><button class="btn-ghost" style="margin-top:8px" onclick="respondShift(\''+s.id+'\',\'denied\')">Change to decline</button></div>';
+      else if(s.my_answer==='denied') foot='<div style="margin-top:10px">'+pill('YOU DECLINED','#ef4444','rgba(239,68,68,.15)')+'<div class="section-sub" style="margin-top:6px;">No problem. See you on the next one.</div><button class="btn-ghost" style="margin-top:8px" onclick="respondShift(\''+s.id+'\',\'accepted\')">Change to accept</button></div>';
+      else foot='<div style="display:flex;gap:10px;margin-top:12px"><button class="btn-primary" style="flex:1" onclick="respondShift(\''+s.id+'\',\'accepted\')">Accept</button><button class="btn-ghost" style="flex:1" onclick="respondShift(\''+s.id+'\',\'denied\')">Decline</button></div>';
+      return '<div class="card" style="margin-bottom:12px"><div style="font-weight:700">'+srEsc(s.title)+'</div><div class="section-sub" style="margin-top:4px;">'+srEsc(when)+'</div>'
+        +(s.location?'<div class="section-sub">'+srEsc(s.location)+'</div>':'')+(s.role?'<div class="section-sub">Role: '+srEsc(s.role)+'</div>':'')+(s.pay_note?'<div class="section-sub">Pay: '+srEsc(s.pay_note)+'</div>':'')+(s.notes?'<div class="section-sub" style="margin-top:6px;">'+srEsc(s.notes)+'</div>':'')+foot+'</div>';
+    }).join('');
+  }catch(e){ wrap.innerHTML=''; }
+}
+async function respondShift(id,ans){
+  try{ const client=await getSupabaseClient(); const r=await client.rpc('tp_respond_shift',{p_id:id,p_answer:ans}); if(r.error) throw r.error; }
+  catch(e){ alert((e&&e.message)||'Could not save your answer.'); }
+  loadShiftRequests();
 }
 
 let clockOpenShiftId = null;
