@@ -6324,6 +6324,8 @@ function srOpen(){
 async function srSave(){
   const v=i=>document.getElementById(i).value.trim();
   if(!v('srTitle')||!v('srDate')){ toast('Missing info','Add a show name and a date.'); return; }
+  const _t=new Date(); const _today=_t.getFullYear()+'-'+String(_t.getMonth()+1).padStart(2,'0')+'-'+String(_t.getDate()).padStart(2,'0');
+  if(v('srDate')<_today){ toast('That date is in the past','Technicians only see upcoming shifts. Check the date and year.'); return; }
   if(v('srEnd')&&v('srEnd')<v('srDate')){ toast('Check the dates','"Through" has to be on or after the date.'); return; }
   let inv=null;
   if(document.querySelector('input[name=srWho]:checked').value==='pick'){
@@ -6352,6 +6354,8 @@ function srDraw(){
   SR_LIST.forEach(r=>{
     const inv=r.invitees||roster.map(x=>x.auth_user_id), conf=r.confirmed||[], resp=r.responses||{};
     const st=r.status==='cancelled'?chip('CANCELLED','#9aa3ad','rgba(154,163,173,.15)'):r.status==='filled'?chip('FILLED','#22c55e','rgba(34,197,94,.15)'):chip('OPEN · '+conf.length+'/'+r.slots+' confirmed','#e8a33d','rgba(232,163,61,.15)');
+    const _n=new Date(); const _cut=new Date(_n.getFullYear(),_n.getMonth(),_n.getDate()-7); const _hidden=r.status!=='cancelled'&&new Date(String(r.shift_date).slice(0,10)+'T12:00:00')<_cut;
+    if(_hidden) h+='<div style="background:rgba(239,68,68,.12);color:#ef4444;border:1px solid rgba(239,68,68,.4);border-radius:8px;padding:8px 12px;margin-bottom:6px;font-size:12px"><b>Hidden from technicians:</b> this date has already passed ('+tpEsc(srFmtDate(r.shift_date))+', '+tpEsc(String(r.shift_date).slice(0,4))+'). Cancel it and send a new one with the right date.</div>';
     h+='<div style="border:1px solid var(--border);border-radius:10px;margin-bottom:14px;overflow:hidden"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;padding:10px 14px;background:var(--bg-input)"><div><b>'+tpEsc(r.title)+'</b> '+st+'<div style="font-size:12px;color:var(--muted);margin-top:2px">'+tpEsc(srWhen(r))+(r.location?' · '+tpEsc(r.location):'')+(r.role?' · '+tpEsc(r.role):'')+(r.pay_note?' · '+tpEsc(r.pay_note):'')+'</div></div>'
       +(r.status!=='cancelled'?'<div style="display:flex;gap:6px"><button class="btn btn-primary admin-only" style="font-size:11px;padding:5px 12px" onclick="srConfirm(\''+r.id+'\')">Confirm selected</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 12px" onclick="srCancel(\''+r.id+'\')">Cancel request</button></div>':'')+'</div><div>';
     if(!inv.length) h+='<div style="padding:10px 14px;color:var(--muted);font-size:12px">No technicians to show.</div>';
