@@ -1461,6 +1461,19 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
   </div>
 </div>
 
+<div class="overlay" id="srMailModal">
+  <div class="modal" style="max-width:560px">
+    <div class="modal-hdr"><div class="modal-title">Email technicians about this shift</div><button class="modal-close" onclick="closeModal('srMailModal')">×</button></div>
+    <div class="modal-body">
+      <div style="font-size:12px;color:var(--muted);margin-bottom:10px">This opens a draft in your email app with everyone on BCC. Nothing is sent until you press Send there.</div>
+      <div class="fg"><label class="fl">Going to (<span id="srMailCount">0</span>)</label><div id="srMailWho" style="font-size:12px;color:var(--steel);max-height:70px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:6px 10px"></div></div>
+      <div class="fg"><label class="fl">Subject</label><input type="text" class="fi" id="srMailSubj"></div>
+      <div class="fg"><label class="fl">Message</label><textarea class="fi" id="srMailBody" rows="10"></textarea></div>
+    </div>
+    <div class="modal-ftr" style="flex-wrap:wrap;gap:6px"><button class="btn btn-ghost" onclick="srMailCopy()">Copy addresses</button><button class="btn btn-ghost" onclick="srMailOutlook()">Outlook on the web</button><button class="btn btn-primary" onclick="srMailTo()">Open in email app</button></div>
+  </div>
+</div>
+
 <div class="overlay" id="addWsModal">
   <div class="modal" style="max-width:400px">
     <div class="modal-hdr">
@@ -6349,7 +6362,7 @@ function srDraw(){
   const need=SR_LIST.filter(r=>r.status==='open'&&Object.values(r.responses||{}).some(x=>x.answer==='accepted')&&(r.confirmed||[]).length<r.slots).length;
   const b=document.getElementById('srBadge'); if(b){ b.textContent=need; b.style.display=need?'inline-block':'none'; }
   const chip=(txt,c,bg)=>'<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:'+bg+';color:'+c+'">'+txt+'</span>';
-  let h='<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><div style="font-size:13px;color:var(--muted);max-width:620px">Send a shift to your technicians. They accept or decline from the Schedule tab in their portal. Tick the people you want and press <b>Confirm</b> — confirmed techs see it as accepted, and everyone else sees the slot is filled.</div><button class="btn btn-primary admin-only" onclick="srOpen()">+ New shift request</button></div>';
+  let h='<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><div style="font-size:13px;color:var(--muted);max-width:620px">Send a shift to your technicians. They accept or decline from the Schedule tab in their portal. Tick the people you want and press <b>Confirm</b> — confirmed techs see it as accepted, and everyone else sees the slot is filled.</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-ghost admin-only" onclick="srEmailAll()">&#9993; Email techs</button><button class="btn btn-primary admin-only" onclick="srOpen()">+ New shift request</button></div></div>';
   if(!SR_LIST.length) h+='<div style="padding:28px;text-align:center;color:var(--muted);border:1px dashed var(--border);border-radius:10px">No shift requests yet. Press <b>+ New shift request</b> to send one.</div>';
   SR_LIST.forEach(r=>{
     const inv=r.invitees||roster.map(x=>x.auth_user_id), conf=r.confirmed||[], resp=r.responses||{};
@@ -6357,7 +6370,7 @@ function srDraw(){
     const _n=new Date(); const _cut=new Date(_n.getFullYear(),_n.getMonth(),_n.getDate()-7); const _hidden=r.status!=='cancelled'&&new Date(String(r.shift_date).slice(0,10)+'T12:00:00')<_cut;
     if(_hidden) h+='<div style="background:rgba(239,68,68,.12);color:#ef4444;border:1px solid rgba(239,68,68,.4);border-radius:8px;padding:8px 12px;margin-bottom:6px;font-size:12px"><b>Hidden from technicians:</b> this date has already passed ('+tpEsc(srFmtDate(r.shift_date))+', '+tpEsc(String(r.shift_date).slice(0,4))+'). Cancel it and send a new one with the right date.</div>';
     h+='<div style="border:1px solid var(--border);border-radius:10px;margin-bottom:14px;overflow:hidden"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;padding:10px 14px;background:var(--bg-input)"><div><b>'+tpEsc(r.title)+'</b> '+st+'<div style="font-size:12px;color:var(--muted);margin-top:2px">'+tpEsc(srWhen(r))+(r.location?' · '+tpEsc(r.location):'')+(r.role?' · '+tpEsc(r.role):'')+(r.pay_note?' · '+tpEsc(r.pay_note):'')+'</div></div>'
-      +(r.status!=='cancelled'?'<div style="display:flex;gap:6px"><button class="btn btn-primary admin-only" style="font-size:11px;padding:5px 12px" onclick="srConfirm(\''+r.id+'\')">Confirm selected</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 12px" onclick="srCancel(\''+r.id+'\')">Cancel request</button></div>':'')+'</div><div>';
+      +(r.status!=='cancelled'?'<div style="display:flex;gap:6px"><button class="btn btn-primary admin-only" style="font-size:11px;padding:5px 12px" onclick="srConfirm(\''+r.id+'\')">Confirm selected</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 12px" onclick="srEmail(\''+r.id+'\')">&#9993; Email techs</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 12px" onclick="srCancel(\''+r.id+'\')">Cancel request</button></div>':'')+'</div><div>';
     if(!inv.length) h+='<div style="padding:10px 14px;color:var(--muted);font-size:12px">No technicians to show.</div>';
     inv.forEach(u=>{
       const a=(resp[u]||{}).answer, isC=conf.indexOf(u)>=0;
@@ -6372,6 +6385,49 @@ async function srConfirm(id){
   const uids=[...document.querySelectorAll('.srCk-'+id+':checked')].map(c=>c.value);
   try{ await tceRpc('sr_confirm',{p_id:id,p_uids:uids}); toast(uids.length?'Confirmed':'Cleared',uids.length?uids.length+' tech'+(uids.length===1?'':'s')+' confirmed — others will see the slot is filled.':'No one confirmed for this shift.'); srLoad(); }
   catch(e){ toast('Not saved',String(e.message||e).slice(0,120)); }
+}
+let SR_MAIL_ID=null, SR_MAIL_ALL=false;
+function srOpenVisible(){ const n=new Date(); const cut=new Date(n.getFullYear(),n.getMonth(),n.getDate()-7); return SR_LIST.filter(r=>r.status==='open'&&new Date(String(r.shift_date).slice(0,10)+'T12:00:00')>=cut); }
+function srMailListAll(){ const ro=srRoster().filter(x=>x.account_status==='active'&&x.email); const vis=srOpenVisible(); if(!vis.length||vis.some(r=>!Array.isArray(r.invitees))) return ro; const ids=new Set(); vis.forEach(r=>r.invitees.forEach(u=>ids.add(u))); return ro.filter(x=>ids.has(x.auth_user_id)); }
+function srEmailAll(){
+  const vis=srOpenVisible(); if(!vis.length){ toast('Nothing to announce','There are no open shift requests that technicians can see right now.'); return; }
+  const list=srMailListAll(); if(!list.length){ toast('No one to email','No active technicians with an email on file.'); return; }
+  SR_MAIL_ID=null; SR_MAIL_ALL=true;
+  document.getElementById('srMailCount').textContent=list.length;
+  document.getElementById('srMailWho').innerHTML=list.map(x=>tpEsc(x.full_name)).join(', ');
+  const one=vis.length===1;
+  document.getElementById('srMailSubj').value=one?'New shift request: '+vis[0].title+' \u2014 '+srFmtDate(vis[0].shift_date):'New shift requests waiting for you in the Tech Portal';
+  document.getElementById('srMailBody').value='Hi team,\n\n'+(one?'A new shift is open:':'New shifts are open:')+'\n\n'+vis.map(r=>'\u2022 '+r.title+' \u2014 '+srWhen(r)+(r.location?' \u2014 '+r.location:'')+(r.role?' ('+r.role+')':'')).join('\n')+'\n\nPlease log in to the 7VE Tech Portal, open the Schedule tab, and accept or decline '+(one?'this shift':'each shift')+':\nhttps://tech.7virtuesentertainment.com\n\nSlots are limited. 7VE will confirm the crew after you respond.\n\nThanks,\nRoberto\n7 Virtues Entertainment';
+  openModal('srMailModal');
+}
+function srMailList(r){ const ro=srRoster().filter(x=>x.account_status==='active'&&x.email); return Array.isArray(r.invitees)?ro.filter(x=>r.invitees.indexOf(x.auth_user_id)>=0):ro; }
+function srEmail(id){
+  const r=SR_LIST.find(x=>x.id===id); if(!r) return; const list=srMailList(r);
+  if(!list.length){ toast('No one to email','No active technicians with an email on file.'); return; }
+  SR_MAIL_ID=id; SR_MAIL_ALL=false;
+  document.getElementById('srMailCount').textContent=list.length;
+  document.getElementById('srMailWho').innerHTML=list.map(x=>tpEsc(x.full_name)).join(', ');
+  document.getElementById('srMailSubj').value='New shift request: '+r.title+' — '+srFmtDate(r.shift_date);
+  const when=srWhen(r);
+  document.getElementById('srMailBody').value='Hi team,\n\nA new shift is open: '+r.title+'\n'+when+(r.location?'\n'+r.location:'')+(r.role?'\nRole: '+r.role:'')+(r.pay_note?'\nPay: '+r.pay_note:'')+'\n\nPlease log in to the 7VE Tech Portal, open the Schedule tab, and accept or decline this shift:\nhttps://tech.7virtuesentertainment.com\n\nSlots are limited. 7VE will confirm the crew after you respond.\n\nThanks,\nRoberto\n7 Virtues Entertainment';
+  openModal('srMailModal');
+}
+function srMailParts(){
+  const r=SR_LIST.find(x=>x.id===SR_MAIL_ID); const list=SR_MAIL_ALL?srMailListAll():(r?srMailList(r):[]);
+  return {bcc:list.map(x=>x.email), subj:document.getElementById('srMailSubj').value, body:document.getElementById('srMailBody').value, me:(currentUser&&currentUser.email)||'admin@7virtuesentertainment.com'};
+}
+function srMailTo(){
+  const p=srMailParts(); if(!p.bcc.length) return;
+  location.href='mailto:'+encodeURIComponent(p.me)+'?bcc='+p.bcc.map(encodeURIComponent).join(',')+'&subject='+encodeURIComponent(p.subj)+'&body='+encodeURIComponent(p.body).replace(/%0A/g,'%0D%0A');
+}
+function srMailOutlook(){
+  const p=srMailParts(); if(!p.bcc.length) return;
+  window.open('https://outlook.office.com/mail/deeplink/compose?to='+encodeURIComponent(p.me)+'&bcc='+encodeURIComponent(p.bcc.join(';'))+'&subject='+encodeURIComponent(p.subj)+'&body='+encodeURIComponent(p.body),'_blank');
+}
+function srMailCopy(){
+  const p=srMailParts(); const txt=p.bcc.join('; ');
+  const ok=()=>toast('Copied',p.bcc.length+' addresses copied. Paste them into BCC.');
+  if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(txt).then(ok,()=>{ prompt('Copy these addresses:',txt); }); } else { prompt('Copy these addresses:',txt); }
 }
 async function srCancel(id){
   try{ await tceRpc('sr_cancel',{p_id:id}); toast('Request cancelled','It no longer shows for technicians.'); srLoad(); }
