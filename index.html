@@ -1467,7 +1467,7 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
     <div class="modal-body">
       <div style="font-size:12px;color:var(--muted);margin-bottom:10px">This opens a draft in your email app with everyone on BCC. Nothing is sent until you press Send there.</div>
       <div class="fg"><label class="fl">Going to (<span id="srMailCount">0</span>)</label><div id="srMailWho" style="font-size:12px;color:var(--steel);max-height:70px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:6px 10px"></div></div>
-      <div class="fg"><label class="fl">Send to</label><select class="fi" id="srMailScope" onchange="srMailScopeChange()"><option value="all">Everyone this request went to</option><option value="accepted">Only techs who accepted or are confirmed</option></select></div>
+      <div class="fg"><label class="fl">Send to</label><select class="fi" id="srMailScope" onchange="srMailScopeChange()"><option value="checked">Only technicians with a box checked</option><option value="all">Everyone this request went to</option></select></div>
       <div class="fg"><label class="fl">Subject</label><input type="text" class="fi" id="srMailSubj"></div>
       <div class="fg"><label class="fl">Message</label><textarea class="fi" id="srMailBody" rows="10"></textarea></div>
     </div>
@@ -6442,11 +6442,11 @@ function srEmailAll(){
   openModal('srMailModal');
 }
 let SR_MAIL_SCOPE='all';
-function srMailList(r){ let ro=srRoster().filter(x=>x.account_status==='active'&&x.email); if(Array.isArray(r.invitees)) ro=ro.filter(x=>r.invitees.indexOf(x.auth_user_id)>=0); if(SR_MAIL_SCOPE==='accepted'){ const rs=r.responses||{}, cf=r.confirmed||[]; ro=ro.filter(x=>(rs[x.auth_user_id]||{}).answer==='accepted'||cf.indexOf(x.auth_user_id)>=0); } return ro; }
+function srMailList(r){ let ro=srRoster().filter(x=>x.account_status==='active'&&x.email); if(Array.isArray(r.invitees)) ro=ro.filter(x=>r.invitees.indexOf(x.auth_user_id)>=0); if(SR_MAIL_SCOPE==='checked'){ const ck=[...document.querySelectorAll('.srCk-'+r.id+':checked')].map(c=>c.value); ro=ro.filter(x=>ck.indexOf(x.auth_user_id)>=0); } return ro; }
 function srMailScopeChange(){ SR_MAIL_SCOPE=document.getElementById('srMailScope').value; const r=SR_LIST.find(x=>x.id===SR_MAIL_ID); if(!r) return; const list=srMailList(r); document.getElementById('srMailCount').textContent=list.length; document.getElementById('srMailWho').innerHTML=list.map(x=>tpEsc(x.full_name)).join(', ')||'No one matches'; }
 function srEmail(id){
-  const r=SR_LIST.find(x=>x.id===id); if(!r) return; SR_MAIL_SCOPE=r.edited_at?'accepted':'all'; const sc=document.getElementById('srMailScope'); if(sc){ sc.value=SR_MAIL_SCOPE; sc.parentElement.style.display=''; } let list=srMailList(r);
-  if(!list.length&&SR_MAIL_SCOPE==='accepted'){ SR_MAIL_SCOPE='all'; if(sc) sc.value='all'; list=srMailList(r); }
+  const r=SR_LIST.find(x=>x.id===id); if(!r) return; SR_MAIL_SCOPE='checked'; const sc=document.getElementById('srMailScope'); if(sc){ sc.value=SR_MAIL_SCOPE; sc.parentElement.style.display=''; } let list=srMailList(r);
+  if(!list.length&&SR_MAIL_SCOPE==='checked'){ toast('No technicians checked','Tick the box next to the technician(s) you want to email, then click Email techs.'); return; }
   if(!list.length){ toast('No one to email','No active technicians with an email on file.'); return; }
   SR_MAIL_ID=id; SR_MAIL_ALL=false;
   document.getElementById('srMailCount').textContent=list.length;
