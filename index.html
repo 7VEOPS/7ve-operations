@@ -1435,7 +1435,7 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
 <!-- ADD WORKSPACE MODAL -->
 <div class="overlay" id="srModal">
   <div class="modal" style="max-width:520px">
-    <div class="modal-hdr"><div class="modal-title">New shift request</div><button class="modal-close" onclick="closeModal('srModal')">×</button></div>
+    <div class="modal-hdr"><div class="modal-title" id="srModalTitle">New shift request</div><button class="modal-close" onclick="closeModal('srModal')">×</button></div>
     <div class="modal-body">
       <div class="fg"><label class="fl">Show / shift name *</label><input type="text" class="fi" id="srTitle" placeholder="e.g. Hilton Ballroom load-in"></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
@@ -1457,7 +1457,7 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
         <div id="srPick" style="display:none;max-height:150px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:6px 10px;margin-top:6px"></div>
       </div>
     </div>
-    <div class="modal-ftr"><button class="btn btn-ghost" onclick="closeModal('srModal')">Cancel</button><button class="btn btn-primary" onclick="srSave()">Send request</button></div>
+    <div class="modal-ftr"><button class="btn btn-ghost" onclick="closeModal('srModal')">Cancel</button><button class="btn btn-primary" id="srSaveBtn" onclick="srSave()">Send request</button></div>
   </div>
 </div>
 
@@ -1467,6 +1467,7 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
     <div class="modal-body">
       <div style="font-size:12px;color:var(--muted);margin-bottom:10px">This opens a draft in your email app with everyone on BCC. Nothing is sent until you press Send there.</div>
       <div class="fg"><label class="fl">Going to (<span id="srMailCount">0</span>)</label><div id="srMailWho" style="font-size:12px;color:var(--steel);max-height:70px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:6px 10px"></div></div>
+      <div class="fg"><label class="fl">Send to</label><select class="fi" id="srMailScope" onchange="srMailScopeChange()"><option value="all">Everyone this request went to</option><option value="accepted">Only techs who accepted or are confirmed</option></select></div>
       <div class="fg"><label class="fl">Subject</label><input type="text" class="fi" id="srMailSubj"></div>
       <div class="fg"><label class="fl">Message</label><textarea class="fi" id="srMailBody" rows="10"></textarea></div>
     </div>
@@ -6328,6 +6329,7 @@ function srFmtTime(s){ const m=String(s||'').match(/^(\d{1,2}):(\d{2})/); if(!m)
 function srWhen(r){ let w=srFmtDate(r.shift_date)+(r.end_date&&r.end_date!==r.shift_date?' → '+srFmtDate(r.end_date):''); const a=srFmtTime(r.start_time), b=srFmtTime(r.end_time); if(a) w+=' · '+a+(b?' – '+b:''); return w; }
 function srWhoChange(){ const pick=document.querySelector('input[name=srWho]:checked').value==='pick'; document.getElementById('srPick').style.display=pick?'block':'none'; }
 function srOpen(){
+  SR_EDIT_ID=null; srEditMode(false);
   ['srTitle','srDate','srEnd','srStart','srEndT','srLoc','srRole','srPay','srNotes'].forEach(i=>{ document.getElementById(i).value=''; });
   document.getElementById('srSlots').value='1';
   document.querySelector('input[name=srWho][value=all]').checked=true;
@@ -6338,8 +6340,17 @@ async function srSave(){
   const v=i=>document.getElementById(i).value.trim();
   if(!v('srTitle')||!v('srDate')){ toast('Missing info','Add a show name and a date.'); return; }
   const _t=new Date(); const _today=_t.getFullYear()+'-'+String(_t.getMonth()+1).padStart(2,'0')+'-'+String(_t.getDate()).padStart(2,'0');
-  if(v('srDate')<_today){ toast('That date is in the past','Technicians only see upcoming shifts. Check the date and year.'); return; }
+  if(v('srDate')<_today&&!(SR_EDIT_ID&&(SR_LIST.find(x=>x.id===SR_EDIT_ID)||{}).shift_date===v('srDate'))){ toast('That date is in the past','Technicians only see upcoming shifts. Check the date and year.'); return; }
   if(v('srEnd')&&v('srEnd')<v('srDate')){ toast('Check the dates','"Through" has to be on or after the date.'); return; }
+  if(SR_EDIT_ID){
+    const old=SR_LIST.find(x=>x.id===SR_EDIT_ID)||{};
+    const np={title:v('srTitle'),shift_date:v('srDate'),end_date:v('srEnd'),start_time:v('srStart'),end_time:v('srEndT'),location:v('srLoc'),role:v('srRole'),pay_note:v('srPay'),notes:v('srNotes'),slots:v('srSlots')||'1'};
+    const sum=srDiff(old,np); if(!sum){ toast('No changes','Nothing was changed on this request.'); return; }
+    np.edit_summary=sum;
+    try{ await tceRpc('sr_update',{p_id:SR_EDIT_ID,p:np}); closeModal('srModal'); toast('Shift updated','Technicians now see it marked UPDATED: '+sum); SR_EDIT_ID=null; srLoad(); }
+    catch(e){ toast('Not saved',String(e.message||e).slice(0,120)); }
+    return;
+  }
   let inv=null;
   if(document.querySelector('input[name=srWho]:checked').value==='pick'){
     inv=[...document.querySelectorAll('.srPickCk:checked')].map(c=>c.value);
@@ -6348,6 +6359,36 @@ async function srSave(){
   const p={title:v('srTitle'),shift_date:v('srDate'),end_date:v('srEnd'),start_time:v('srStart'),end_time:v('srEndT'),location:v('srLoc'),role:v('srRole'),pay_note:v('srPay'),notes:v('srNotes'),slots:v('srSlots')||'1',invitees:inv,by:(currentUser&&currentUser.email)||'admin'};
   try{ await tceRpc('sr_create',{p:p}); closeModal('srModal'); toast('Shift request sent','It now shows on each technician’s Schedule tab.'); srLoad(); }
   catch(e){ toast('Not saved',String(e.message||e).slice(0,120)); }
+}
+let SR_EDIT_ID=null;
+function srEditMode(on){
+  document.getElementById('srModalTitle').textContent=on?'Edit shift request':'New shift request';
+  document.getElementById('srSaveBtn').textContent=on?'Save changes':'Send request';
+  const who=document.getElementById('srPick').parentElement; if(who) who.style.display=on?'none':'';
+}
+function srEdit(id){
+  const r=SR_LIST.find(x=>x.id===id); if(!r) return;
+  SR_EDIT_ID=id; srEditMode(true);
+  const set=(i,val)=>{ document.getElementById(i).value=val==null?'':val; };
+  set('srTitle',r.title); set('srDate',String(r.shift_date||'').slice(0,10)); set('srEnd',r.end_date?String(r.end_date).slice(0,10):'');
+  set('srStart',String(r.start_time||'').slice(0,5)); set('srEndT',String(r.end_time||'').slice(0,5));
+  set('srLoc',r.location); set('srRole',r.role); set('srPay',r.pay_note); set('srNotes',r.notes); set('srSlots',r.slots||1);
+  openModal('srModal');
+}
+function srTimeStr(s,e){ const a=srFmtTime(s), b=srFmtTime(e); return a?(a+(b?' \u2013 '+b:'')):'no time set'; }
+function srDiff(o,n){
+  const parts=[]; const eq=(a,b)=>String(a||'')===String(b||'');
+  const os=String(o.start_time||'').slice(0,5), oe=String(o.end_time||'').slice(0,5);
+  if(!eq(os,n.start_time)||!eq(oe,n.end_time)) parts.push('Time changed: '+srTimeStr(os,oe)+' \u2192 '+srTimeStr(n.start_time,n.end_time));
+  const od=String(o.shift_date||'').slice(0,10), oed=o.end_date?String(o.end_date).slice(0,10):'';
+  if(!eq(od,n.shift_date)||!eq(oed,n.end_date)) parts.push('Date changed: '+srFmtDate(od)+(oed&&oed!==od?' \u2192 '+srFmtDate(oed):'')+' to '+srFmtDate(n.shift_date)+(n.end_date&&n.end_date!==n.shift_date?' \u2192 '+srFmtDate(n.end_date):''));
+  if(!eq(o.location,n.location)) parts.push('Location changed: '+(n.location||'removed'));
+  if(!eq(o.role,n.role)) parts.push('Role changed: '+(n.role||'removed'));
+  if(!eq(o.pay_note,n.pay_note)) parts.push('Pay changed: '+(n.pay_note||'removed'));
+  if(!eq(o.title,n.title)) parts.push('Name changed: '+n.title);
+  if(!eq(o.notes,n.notes)) parts.push('Notes updated');
+  if(String(o.slots||1)!==String(n.slots||1)) parts.push('Slots: '+n.slots);
+  return parts.join('; ');
 }
 async function srLoad(){
   const box=document.getElementById('tpPane-shiftreq'); if(!box) return;
@@ -6370,7 +6411,7 @@ function srDraw(){
     const _n=new Date(); const _cut=new Date(_n.getFullYear(),_n.getMonth(),_n.getDate()-7); const _hidden=r.status!=='cancelled'&&new Date(String(r.shift_date).slice(0,10)+'T12:00:00')<_cut;
     if(_hidden) h+='<div style="background:rgba(239,68,68,.12);color:#ef4444;border:1px solid rgba(239,68,68,.4);border-radius:8px;padding:8px 12px;margin-bottom:6px;font-size:12px"><b>Hidden from technicians:</b> this date has already passed ('+tpEsc(srFmtDate(r.shift_date))+', '+tpEsc(String(r.shift_date).slice(0,4))+'). Cancel it and send a new one with the right date.</div>';
     h+='<div style="border:1px solid var(--border);border-radius:10px;margin-bottom:14px;overflow:hidden"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;padding:10px 14px;background:var(--bg-input)"><div><b>'+tpEsc(r.title)+'</b> '+st+'<div style="font-size:12px;color:var(--muted);margin-top:2px">'+tpEsc(srWhen(r))+(r.location?' · '+tpEsc(r.location):'')+(r.role?' · '+tpEsc(r.role):'')+(r.pay_note?' · '+tpEsc(r.pay_note):'')+'</div></div>'
-      +(r.status!=='cancelled'?'<div style="display:flex;gap:6px"><button class="btn btn-primary admin-only" style="font-size:11px;padding:5px 12px" onclick="srConfirm(\''+r.id+'\')">Confirm selected</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 12px" onclick="srEmail(\''+r.id+'\')">&#9993; Email techs</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 12px" onclick="srCancel(\''+r.id+'\')">Cancel request</button></div>':'')+'</div><div>';
+      +(r.status!=='cancelled'?'<div style="display:flex;gap:6px"><button class="btn btn-primary admin-only" style="font-size:11px;padding:5px 12px" onclick="srConfirm(\''+r.id+'\')">Confirm selected</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 12px" onclick="srEmail(\''+r.id+'\')">&#9993; Email techs</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 12px" onclick="srEdit(\''+r.id+'\')">&#9998; Edit details</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 12px" onclick="srCancel(\''+r.id+'\')">Cancel request</button></div>':'')+'</div><div>';
     if(!inv.length) h+='<div style="padding:10px 14px;color:var(--muted);font-size:12px">No technicians to show.</div>';
     inv.forEach(u=>{
       const a=(resp[u]||{}).answer, isC=conf.indexOf(u)>=0;
@@ -6392,7 +6433,7 @@ function srMailListAll(){ const ro=srRoster().filter(x=>x.account_status==='acti
 function srEmailAll(){
   const vis=srOpenVisible(); if(!vis.length){ toast('Nothing to announce','There are no open shift requests that technicians can see right now.'); return; }
   const list=srMailListAll(); if(!list.length){ toast('No one to email','No active technicians with an email on file.'); return; }
-  SR_MAIL_ID=null; SR_MAIL_ALL=true;
+  SR_MAIL_ID=null; SR_MAIL_ALL=true; SR_MAIL_SCOPE='all'; const _sc=document.getElementById('srMailScope'); if(_sc) _sc.parentElement.style.display='none';
   document.getElementById('srMailCount').textContent=list.length;
   document.getElementById('srMailWho').innerHTML=list.map(x=>tpEsc(x.full_name)).join(', ');
   const one=vis.length===1;
@@ -6400,16 +6441,19 @@ function srEmailAll(){
   document.getElementById('srMailBody').value='Hi team,\n\n'+(one?'A new shift is open:':'New shifts are open:')+'\n\n'+vis.map(r=>'\u2022 '+r.title+' \u2014 '+srWhen(r)+(r.location?' \u2014 '+r.location:'')+(r.role?' ('+r.role+')':'')).join('\n')+'\n\nPlease log in to the 7VE Tech Portal, open the Schedule tab, and accept or decline '+(one?'this shift':'each shift')+':\nhttps://tech.7virtuesentertainment.com\n\nSlots are limited. 7VE will confirm the crew after you respond.\n\nThanks,\nRoberto\n7 Virtues Entertainment';
   openModal('srMailModal');
 }
-function srMailList(r){ const ro=srRoster().filter(x=>x.account_status==='active'&&x.email); return Array.isArray(r.invitees)?ro.filter(x=>r.invitees.indexOf(x.auth_user_id)>=0):ro; }
+let SR_MAIL_SCOPE='all';
+function srMailList(r){ let ro=srRoster().filter(x=>x.account_status==='active'&&x.email); if(Array.isArray(r.invitees)) ro=ro.filter(x=>r.invitees.indexOf(x.auth_user_id)>=0); if(SR_MAIL_SCOPE==='accepted'){ const rs=r.responses||{}, cf=r.confirmed||[]; ro=ro.filter(x=>(rs[x.auth_user_id]||{}).answer==='accepted'||cf.indexOf(x.auth_user_id)>=0); } return ro; }
+function srMailScopeChange(){ SR_MAIL_SCOPE=document.getElementById('srMailScope').value; const r=SR_LIST.find(x=>x.id===SR_MAIL_ID); if(!r) return; const list=srMailList(r); document.getElementById('srMailCount').textContent=list.length; document.getElementById('srMailWho').innerHTML=list.map(x=>tpEsc(x.full_name)).join(', ')||'No one matches'; }
 function srEmail(id){
-  const r=SR_LIST.find(x=>x.id===id); if(!r) return; const list=srMailList(r);
+  const r=SR_LIST.find(x=>x.id===id); if(!r) return; SR_MAIL_SCOPE=r.edited_at?'accepted':'all'; const sc=document.getElementById('srMailScope'); if(sc){ sc.value=SR_MAIL_SCOPE; sc.parentElement.style.display=''; } let list=srMailList(r);
+  if(!list.length&&SR_MAIL_SCOPE==='accepted'){ SR_MAIL_SCOPE='all'; if(sc) sc.value='all'; list=srMailList(r); }
   if(!list.length){ toast('No one to email','No active technicians with an email on file.'); return; }
   SR_MAIL_ID=id; SR_MAIL_ALL=false;
   document.getElementById('srMailCount').textContent=list.length;
   document.getElementById('srMailWho').innerHTML=list.map(x=>tpEsc(x.full_name)).join(', ');
-  document.getElementById('srMailSubj').value='New shift request: '+r.title+' — '+srFmtDate(r.shift_date);
+  document.getElementById('srMailSubj').value=(r.edited_at?'UPDATED: ':'New shift request: ')+r.title+' — '+srFmtDate(r.shift_date);
   const when=srWhen(r);
-  document.getElementById('srMailBody').value='Hi team,\n\nA new shift is open: '+r.title+'\n'+when+(r.location?'\n'+r.location:'')+(r.role?'\nRole: '+r.role:'')+(r.pay_note?'\nPay: '+r.pay_note:'')+'\n\nPlease log in to the 7VE Tech Portal, open the Schedule tab, and accept or decline this shift:\nhttps://tech.7virtuesentertainment.com\n\nSlots are limited. 7VE will confirm the crew after you respond.\n\nThanks,\nRoberto\n7 Virtues Entertainment';
+  document.getElementById('srMailBody').value=(r.edited_at?'Hi,\n\nThere is an update to the shift request below. Please review the corrected details'+(r.edit_summary?' ('+r.edit_summary+')':'')+':\n\n'+r.title+'\n'+when:'Hi team,\n\nA new shift is open: '+r.title+'\n'+when)+(r.location?'\n'+r.location:'')+(r.role?'\nRole: '+r.role:'')+(r.pay_note?'\nPay: '+r.pay_note:'')+(r.edited_at?'\n\nYou can see the updated details marked UPDATED on the Schedule tab of the 7VE Tech Portal:\nhttps://tech.7virtuesentertainment.com\n\nIf the new details do not work for you, please let me know.\n\nThanks,\nRoberto\n7 Virtues Entertainment':'\n\nPlease log in to the 7VE Tech Portal, open the Schedule tab, and accept or decline this shift:\nhttps://tech.7virtuesentertainment.com\n\nSlots are limited. 7VE will confirm the crew after you respond.\n\nThanks,\nRoberto\n7 Virtues Entertainment');
   openModal('srMailModal');
 }
 function srMailParts(){
