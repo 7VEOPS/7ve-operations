@@ -655,6 +655,7 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
           </select>
         </div>
 
+        <div id="phBanner" style="display:none;margin-bottom:16px;padding:10px 12px;border-radius:var(--r);background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.3);font-size:12px"></div>
         <div id="peopleGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px">
           <div class="loading"><div class="spinner"></div> Loading people…</div>
         </div>
@@ -1834,6 +1835,7 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
           <div><div class="fl" style="margin-bottom:4px">Status</div><div id="pdStatus"></div></div>
           <div><div class="fl" style="margin-bottom:4px">T-Shirt</div><div id="pdShirt" style="font-size:13px;color:var(--steel)"></div></div>
         </div>
+        <div id="pdPortal" style="margin-top:14px;padding:12px;border-radius:var(--r);background:var(--bg-input);border:1px solid var(--border);font-size:12px"></div>
       </div>
 
       <!-- PAY TAB -->
@@ -4992,6 +4994,88 @@ keepAlive();
 setInterval(keepAlive, 1000 * 60 * 60 * 24 * 4);
 
 
+// ── STAFF PHOTOS (Tech Portal profile pictures; private bucket, read with an admin sign-in) ──
+const PH = { urls:{}, tok:null, exp:0, locked:false };
+function phAttr(u){ return String(u).replace(/&/g,'&amp;').replace(/"/g,'&quot;'); }
+function phHtml(t){ return String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+async function phAdminToken(){
+  if (PH.tok && Date.now() < PH.exp - 60000) return PH.tok;
+  let rt = null; try { rt = localStorage.getItem('7v_photo_rt'); } catch(e) {}
+  if (!rt) return null;
+  try {
+    const r = await fetch(`${SUPA_URL}/auth/v1/token?grant_type=refresh_token`, { method:'POST', headers:{ apikey:SUPA_KEY, 'Content-Type':'application/json' }, body: JSON.stringify({ refresh_token: rt }) });
+    const d = await r.json();
+    if (!r.ok || !d.access_token) { try { localStorage.removeItem('7v_photo_rt'); } catch(e) {} return null; }
+    PH.tok = d.access_token; PH.exp = Date.now() + (d.expires_in || 3600) * 1000;
+    try { localStorage.setItem('7v_photo_rt', d.refresh_token); } catch(e) {}
+    return PH.tok;
+  } catch(e) { return null; }
+}
+async function phLoadUrls(){
+  const paths = [...new Set((people||[]).map(p => p.photo_path).filter(Boolean))];
+  if (!paths.length) { PH.locked = false; return; }
+  const t = await phAdminToken();
+  if (!t) { PH.locked = true; return; }
+  try {
+    const r = await fetch(`${SUPA_URL}/storage/v1/object/sign/staff-photos`, { method:'POST', headers:{ apikey:SUPA_KEY, Authorization:'Bearer ' + t, 'Content-Type':'application/json' }, body: JSON.stringify({ expiresIn: 7200, paths }) });
+    const d = await r.json();
+    if (Array.isArray(d)) { PH.locked = false; d.forEach(x => { if (x && x.signedURL && !x.error) PH.urls[x.path] = SUPA_URL + '/storage/v1' + x.signedURL; }); }
+    else if (r.status === 400 || r.status === 401 || r.status === 403) { PH.locked = true; }
+  } catch(e) {}
+}
+function phUrl(p){ return p && p.photo_path ? (PH.urls[p.photo_path] || null) : null; }
+function phAvatar(p, size, color, initials){
+  const u = phUrl(p);
+  const base = `width:${size}px;height:${size}px;border-radius:50%;flex-shrink:0;`;
+  if (u) return `<img src="${phAttr(u)}" alt="${phAttr((p.first_name||'')+' '+(p.last_name||''))}" loading="lazy" style="${base}object-fit:cover;border:2px solid ${color}66;background:#000">`;
+  return `<div style="${base}background:${color}18;border:2px solid ${color}44;display:flex;align-items:center;justify-content:center;font-size:${Math.round(size*0.36)}px;font-weight:800;color:${color}">${initials}</div>`;
+}
+function phRenderBanner(){
+  const el = document.getElementById('phBanner'); if (!el) return;
+  if (!PH.locked) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  el.style.display = 'block';
+  if (el.dataset.form === '1') return;
+  el.innerHTML = `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span style="font-weight:700">🔒 Staff photos are private.</span><span style="color:var(--steel)">Sign in once with your admin account to see them on the rate cards.</span><button class="btn btn-primary btn-sm" style="margin-left:auto" onclick="phShowForm()">Unlock photos</button></div>`;
+}
+function phShowForm(){
+  const el = document.getElementById('phBanner'); if (!el) return;
+  el.dataset.form = '1';
+  el.innerHTML = `<form onsubmit="phUnlock(event)" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <span style="font-weight:700">🔒 Admin sign-in for staff photos</span>
+    <input class="fi" id="phEmail" type="email" autocomplete="username" placeholder="Admin email" value="${phAttr((currentUser&&currentUser.email)||'')}" style="flex:1;min-width:180px">
+    <input class="fi" id="phPass" type="password" autocomplete="current-password" placeholder="Password" style="flex:1;min-width:140px">
+    <button class="btn btn-primary btn-sm" id="phBtn" type="submit">Unlock</button>
+    <span id="phErr" style="color:#F87171;font-size:11px;width:100%"></span></form>`;
+}
+async function phUnlock(ev){
+  if (ev) ev.preventDefault();
+  const email = (document.getElementById('phEmail').value || '').trim();
+  const pwd = document.getElementById('phPass').value || '';
+  const err = document.getElementById('phErr'); const btn = document.getElementById('phBtn');
+  if (!email || !pwd) { err.textContent = 'Enter your admin email and password.'; return; }
+  btn.disabled = true; btn.textContent = 'Checking…';
+  try {
+    const r = await fetch(`${SUPA_URL}/auth/v1/token?grant_type=password`, { method:'POST', headers:{ apikey:SUPA_KEY, 'Content-Type':'application/json' }, body: JSON.stringify({ email, password: pwd }) });
+    const d = await r.json();
+    if (!r.ok || !d.access_token) { err.textContent = d.error_description || d.msg || 'Sign-in failed.'; btn.disabled = false; btn.textContent = 'Unlock'; return; }
+    PH.tok = d.access_token; PH.exp = Date.now() + (d.expires_in || 3600) * 1000;
+    try { localStorage.setItem('7v_photo_rt', d.refresh_token); } catch(e) {}
+    await phLoadUrls();
+    const el = document.getElementById('phBanner'); if (el) el.dataset.form = '';
+    if (PH.locked) { phShowForm(); document.getElementById('phErr').textContent = 'That account is not a 7VE admin, so photos stay locked.'; return; }
+    renderPeople();
+    if (activePersonId && document.getElementById('personDetailModal').classList.contains('open')) openPersonDetail(activePersonId);
+    toast('Photos unlocked', 'Staff profile pictures now show on the rate cards.');
+  } catch(e) { err.textContent = 'Connection error. Try again.'; btn.disabled = false; btn.textContent = 'Unlock'; }
+}
+function phOpenFull(){
+  const p = people.find(x => x.id === activePersonId); const u = phUrl(p); if (!u) return;
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;cursor:zoom-out;padding:20px';
+  ov.innerHTML = `<img src="${phAttr(u)}" alt="" style="max-width:100%;max-height:100%;border-radius:10px;box-shadow:0 10px 40px #000">`;
+  ov.onclick = () => ov.remove(); document.body.appendChild(ov);
+}
+
 // ── PEOPLE / STAFF ──
 let people = [];
 let peopleTab = 'staff';
@@ -5001,6 +5085,7 @@ async function loadPeople() {
   try {
     people = await sbGet(`staff_people?select=*,staff_docs(*)&order=last_name`);
     renderPeople();
+    phLoadUrls().then(() => renderPeople()).catch(() => {});
     updatePeopleCounts();
   } catch(e) {
     document.getElementById('peopleGrid').innerHTML = '<div style="color:var(--muted);font-size:13px;padding:20px;grid-column:1/-1">No people yet. Add your first team member.</div>';
@@ -5027,6 +5112,7 @@ const DEPT_COLORS = {
 const DOC_LABELS = { w9: 'W9', nda: 'NDA', coi: 'COI', onboard: 'Onboarding' };
 
 function renderPeople() {
+  phRenderBanner();
   const q = document.getElementById('peopleSearch').value.toLowerCase();
   const dept = document.getElementById('peopleDeptFilter').value;
   let rows = people.filter(p => p.status === peopleTab);
@@ -5054,7 +5140,7 @@ function renderPeople() {
     return `<div onclick="openPersonDetail('${p.id}')" style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);padding:16px;cursor:pointer;transition:border-color 0.12s;position:relative" onmouseover="this.style.borderColor='var(--border-hi)'" onmouseout="this.style.borderColor='var(--border)'">
       <!-- TOP ROW -->
       <div style="display:flex;align-items:flex-start;gap:12px;margin-bottom:12px">
-        <div style="width:42px;height:42px;border-radius:50%;background:${deptColor}18;border:2px solid ${deptColor}44;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800;color:${deptColor};flex-shrink:0">${initials}</div>
+        ${phAvatar(p, 56, deptColor, initials)}
         <div style="flex:1;min-width:0">
           <div style="font-weight:700;font-size:14px;margin-bottom:2px">${p.first_name} ${p.last_name}</div>
           <div style="font-size:11px;color:${deptColor};font-weight:600;text-transform:uppercase;letter-spacing:0.05em">${p.department}${p.title ? ` · ${p.title}` : ''}</div>
@@ -5062,6 +5148,7 @@ function renderPeople() {
         <div style="font-size:12px;font-weight:600;color:var(--accent);font-family:monospace;white-space:nowrap">${payLabel}</div>
       </div>
       ${p.rate_review==='needs_revision' ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 10px;padding:6px 8px;border-radius:6px;background:rgba(245,166,35,.12);border:1px solid rgba(245,166,35,.3);font-size:10px;font-weight:700;color:#F5A623"><span>⚑ RATE CARD REVIEW · V4 target $${V4.tiers[v4Tier((p.title||'')+' '+(p.department||''))].pay}/hr</span><button class="btn btn-ghost" style="padding:2px 8px;font-size:10px" onclick="csMarkRateReviewed('${p.id}',event)">Mark reviewed</button></div>` : ''}
+      ${p.status === 'staff' && !p.photo_path ? `<div style="display:inline-block;margin:-4px 0 10px;padding:3px 8px;border-radius:4px;background:rgba(220,38,38,.14);border:1px solid rgba(220,38,38,.45);color:#F87171;font-size:10px;font-weight:800;letter-spacing:.06em">NO PHOTO · ${p.portal_status ? 'ask them to add one in the Tech Portal' : 'not in Tech Portal yet'}</div>` : ''}
       <!-- CONTACT -->
       <div style="display:flex;gap:12px;font-size:11px;color:var(--muted);margin-bottom:10px">
         ${p.phone ? `<span>📞 ${p.phone}</span>` : ''}
@@ -5122,7 +5209,11 @@ function openPersonDetail(id) {
   const initials = `${(p.first_name||'?')[0]}${(p.last_name||'')[0]||''}`.toUpperCase();
   const deptColor = DEPT_COLORS[p.department] || 'var(--steel)';
 
-  document.getElementById('pdAvatar').textContent = initials;
+  const pdAv = document.getElementById('pdAvatar'); const pdUrl = phUrl(p);
+  pdAv.style.width = pdAv.style.height = pdUrl ? '96px' : '44px'; pdAv.style.overflow = 'hidden';
+  pdAv.style.cursor = pdUrl ? 'zoom-in' : 'default'; pdAv.onclick = pdUrl ? phOpenFull : null;
+  pdAv.title = pdUrl ? 'Tap to enlarge' : (p.photo_path ? 'Unlock photos on the People page to see this picture' : 'No profile photo in the Tech Portal yet');
+  if (pdUrl) pdAv.innerHTML = `<img src="${phAttr(pdUrl)}" alt="" style="width:100%;height:100%;object-fit:cover">`; else pdAv.textContent = initials;
   document.getElementById('pdAvatar').style.background = `${deptColor}18`;
   document.getElementById('pdAvatar').style.borderColor = `${deptColor}66`;
   document.getElementById('pdAvatar').style.color = deptColor;
@@ -5139,6 +5230,17 @@ function openPersonDetail(id) {
   document.getElementById('pdDiet').textContent = p.diet || 'None listed';
   document.getElementById('pdTravel').textContent = p.travel_info || 'No travel info on file.';
   document.getElementById('pdNotes').textContent = p.notes || 'No notes.';
+  const fmtD = v => v ? new Date(v).toLocaleString([], { month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit' }) : '—';
+  const pStat = p.portal_status === 'active' ? '<span style="color:#4ADE80;font-weight:700">● Active</span>' : p.portal_status ? `<span style="color:#F5A623;font-weight:700">● ${phHtml(p.portal_status)}</span>` : '<span style="color:var(--muted)">Not in the Tech Portal</span>';
+  document.getElementById('pdPortal').innerHTML = `<div class="fl" style="margin-bottom:8px">Tech Portal profile · updates automatically both ways</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 12px">
+      <div><span style="color:var(--muted)">Portal account</span><br>${pStat}</div>
+      <div><span style="color:var(--muted)">Profile photo</span><br>${p.photo_path ? (phUrl(p) ? '✅ On file' : '🔒 On file (unlock to view)') : '<span style="color:#F87171;font-weight:700">Missing</span>'}</div>
+      <div><span style="color:var(--muted)">Last portal login</span><br>${fmtD(p.portal_last_active_at)}</div>
+      <div><span style="color:var(--muted)">Last synced</span><br>${fmtD(p.profile_synced_at)}</div>
+      <div><span style="color:var(--muted)">TSA / Known Traveler</span><br>${phHtml(p.tsa_number || '—')}</div>
+      <div><span style="color:var(--muted)">Bank (direct deposit)</span><br>${p.bank_name || p.bank_last4 ? phHtml((p.bank_name || 'Bank') + (p.bank_last4 ? ' ••' + p.bank_last4 : '')) : '—'}</div>
+    </div>`;
 
   const payLabels = { day: 'Day Rate', hourly: 'Hourly', salary: 'Annual Salary' };
   const paySymbol = p.pay_type === 'salary' ? '/yr' : p.pay_type === 'hourly' ? '/hr' : '/day';
