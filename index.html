@@ -5045,7 +5045,42 @@ function phShowForm(){
     <input class="fi" id="phEmail" type="email" autocomplete="username" placeholder="Admin email" value="${phAttr((currentUser&&currentUser.email)||'')}" style="flex:1;min-width:180px">
     <input class="fi" id="phPass" type="password" autocomplete="current-password" placeholder="Password" style="flex:1;min-width:140px">
     <button class="btn btn-primary btn-sm" id="phBtn" type="submit">Unlock</button>
+    <button class="btn btn-ghost btn-sm" type="button" onclick="phShowReset()">Reset password</button>
     <span id="phErr" style="color:#F87171;font-size:11px;width:100%"></span></form>`;
+}
+function phShowReset(){
+  const el = document.getElementById('phBanner'); if (!el) return;
+  el.style.display = 'block'; el.dataset.form = '1';
+  el.innerHTML = `<form onsubmit="phReset(event)" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <span style="font-weight:700;width:100%">🔑 Reset admin password</span>
+    <input class="fi" id="prEmail" type="email" autocomplete="username" placeholder="Admin email" value="${phAttr((document.getElementById('phEmail')||{}).value || (currentUser&&currentUser.email) || '')}" style="flex:2;min-width:180px">
+    <input class="fi" id="prLast4" inputmode="numeric" maxlength="4" placeholder="Last 4 of phone on file" style="flex:1;min-width:120px">
+    <input class="fi" id="prPass" type="password" autocomplete="new-password" placeholder="New password (8+ characters)" style="flex:2;min-width:160px">
+    <input class="fi" id="prPass2" type="password" autocomplete="new-password" placeholder="Type it again" style="flex:2;min-width:140px">
+    <button class="btn btn-primary btn-sm" id="prBtn" type="submit">Reset</button>
+    <button class="btn btn-ghost btn-sm" type="button" onclick="phShowForm()">Back</button>
+    <span id="prErr" style="color:#F87171;font-size:11px;width:100%"></span></form>`;
+}
+async function phReset(ev){
+  if (ev) ev.preventDefault();
+  const email = (document.getElementById('prEmail').value || '').trim().toLowerCase();
+  const last4 = (document.getElementById('prLast4').value || '').replace(/\D/g,'');
+  const p1 = document.getElementById('prPass').value || '', p2 = document.getElementById('prPass2').value || '';
+  const err = document.getElementById('prErr'), btn = document.getElementById('prBtn');
+  if (!email || last4.length !== 4) { err.textContent = 'Enter the admin email and the last 4 digits of the phone on file.'; return; }
+  if (p1.length < 8) { err.textContent = 'New password must be at least 8 characters.'; return; }
+  if (p1 !== p2) { err.textContent = 'The two passwords don\u2019t match.'; return; }
+  btn.disabled = true; btn.textContent = 'Resetting…'; err.textContent = '';
+  try {
+    const r = await fetch(`${SUPA_URL}/functions/v1/reset-password`, { method:'POST', headers:{ apikey:SUPA_KEY, Authorization:'Bearer ' + SUPA_KEY, 'Content-Type':'application/json' }, body: JSON.stringify({ email, phoneLast4: last4, newPassword: p1 }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.success) { err.textContent = d.error || 'Reset failed.'; btn.disabled = false; btn.textContent = 'Reset'; return; }
+    toast('Password reset', 'Signing you in to unlock staff photos…');
+    phShowForm();
+    document.getElementById('phEmail').value = email;
+    document.getElementById('phPass').value = p1;
+    await phUnlock();
+  } catch(e) { err.textContent = 'Connection error. Try again.'; btn.disabled = false; btn.textContent = 'Reset'; }
 }
 async function phUnlock(ev){
   if (ev) ev.preventDefault();
