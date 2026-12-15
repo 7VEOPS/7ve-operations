@@ -159,7 +159,7 @@ td.num,th.num{text-align:right;font-family:var(--mono)}
 <script>
 /* ================= CONFIG ================= */
 const SUPA_URL='https://pjgthflwhcciiqgbzmrs.supabase.co';
-const OPEN_MODE=true;
+const OPEN_MODE=false;
 const SUPA_KEY='sb_publishable_M29g62qrLYCwNfs-0tJe5A_8f8KPrDO';
 const POSITIONS=['A1','A2','V1','V2','L1','L2','GAV','Setup/AV Test','Stream Tech','PTZ Cam Tech','In-room Video/Hybrid','Audio Tech','Crew Chief','Technical Lead','Stagehand','Technical Director','Production Manager'];
 
@@ -170,7 +170,21 @@ const safeStore={
   setItem(k,v){try{localStorage.setItem(k,v)}catch(e){memStore[k]=v}},
   removeItem(k){try{localStorage.removeItem(k)}catch(e){delete memStore[k]}}
 };
-let sb=null;
+let sb=null, PORTAL=false;
+/* Reuse the admin portal (Ops Platform) sign-in when opened from the same site (ops host /staffing/) */
+function jwtExp(t){try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp*1000}catch(e){return 0}}
+let _ptBusy=null;
+async function portalToken(){
+  let t='';try{t=localStorage.getItem('7v_token')||''}catch(e){}
+  if(!t||t==='dev-bypass')return null;
+  if(jwtExp(t)-Date.now()>5*60*1000)return t;
+  if(!_ptBusy)_ptBusy=(async()=>{try{
+    const rt=localStorage.getItem('7v_refresh');if(!rt)return null;
+    const r=await fetch(SUPA_URL+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:SUPA_KEY,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:rt})});
+    if(!r.ok)return null;const d=await r.json();if(!d.access_token)return null;
+    localStorage.setItem('7v_token',d.access_token);if(d.refresh_token)localStorage.setItem('7v_refresh',d.refresh_token);if(d.user)localStorage.setItem('7v_user',JSON.stringify(d.user));
+    return d.access_token}catch(e){return null}finally{setTimeout(()=>{_ptBusy=null},0)}})();
+  return await _ptBusy}
 try{ sb=supabase.createClient(SUPA_URL,SUPA_KEY,{auth:{storage:safeStore,persistSession:true,autoRefreshToken:true}}); }catch(e){ console.error(e); }
 
 /* ================= STATE ================= */
@@ -266,6 +280,7 @@ async function boot(){
   // LOGIN TURNED OFF for now (OPEN_MODE). To bring it back: set OPEN_MODE=false here
   // and set staffing_settings 'access' to {"open":false} in the database.
   if(OPEN_MODE){startApp();return}
+  try{const pt=await portalToken();if(pt){sb=supabase.createClient(SUPA_URL,SUPA_KEY,{accessToken:portalToken});PORTAL=true;startApp();return}}catch(e){console.warn('portal sign-in not used',e)}
   const {data:{session}}=await sb.auth.getSession();
   if(session)startApp();else showLogin();
   sb.auth.onAuthStateChange((ev)=>{if(ev==='SIGNED_OUT')showLogin();if(ev==='PASSWORD_RECOVERY')promptNewPassword()});
@@ -286,7 +301,7 @@ async function doReset(){const email=$('lemail').value.trim(),m=$('lmsg');
   m.style.color=error?'#f87171':'var(--green)';m.textContent=error?error.message:'Reset link sent. Check your email.'}
 async function promptNewPassword(){openModal(`<h3>Set a new password</h3><label class="f">New password (8+ characters)</label><input class="i" id="npw" type="password" minlength="8"><div class="acts"><button class="btn p" onclick="saveNewPw()">Save</button></div>`)}
 async function saveNewPw(){const pw=$('npw').value;if(pw.length<8)return toast('Use 8 or more characters');const {error}=await sb.auth.updateUser({password:pw});if(error)return toast(error.message);closeLayer();toast('Password updated');startApp()}
-async function signOut(){await sb.auth.signOut();showLogin()}
+async function signOut(){if(PORTAL){location.href='/';return}await sb.auth.signOut();showLogin()}
 
 /* ================= DATA ================= */
 function loadRange(){const t=new Date();let from=addDays(t,-45);if(UI.payStart&&parseYmd(UI.payStart)<from)from=addDays(parseYmd(UI.payStart),-1);return {from:ymd(from),to:ymd(addDays(t,1))}}
@@ -297,11 +312,11 @@ async function loadData(quiet){
   const r=loadRange();
   const {data,error}=await sb.rpc('sh_overview',{p_from:r.from,p_to:r.to});
   if(error){
-    const msg=/not authorized/i.test(error.message)?'This account does not have Staffing HQ access yet. Ask the 7VE owner to add your email in Settings → Access.':
+    const msg=/not authorized|permission|JWT/i.test(error.message)?'This account does not have Staffing HQ access yet. Ask the 7VE owner to add your email in Settings → Access.':
       /function .*sh_overview|could not find/i.test(error.message)?'Staffing HQ is not set up in the database yet (staffing_hq_v1 has not been applied).':error.message;
     $('main').innerHTML=`<div class="card"><div class="cb"><b>Can't load Staffing HQ.</b><p class="muted">${esc(msg)}</p>${OPEN_MODE?'<button class="btn" onclick="loadData()">Try again</button>':'<button class="btn" onclick="signOut()">Sign out</button>'}</div></div>`;
     $('nav').innerHTML='';return}
-  D=data;D._from=r.from;ME=D.me;buildIndex();$('who').textContent=OPEN_MODE?'Open access — no login':ME.email+(ME.is_admin?' · owner':'');if(OPEN_MODE)$('soBtn').classList.add('hidden');render()}
+  D=data;D._from=r.from;ME=D.me;buildIndex();$('who').textContent=OPEN_MODE?'Open access — no login':ME.email+(ME.is_admin?' · owner':'')+(PORTAL?' · via admin portal':'');if(PORTAL)$('soBtn').textContent='← Admin portal';if(OPEN_MODE)$('soBtn').classList.add('hidden');render()}
 async function rpc(fn,args){const {data,error}=await sb.rpc(fn,args);if(error){toast(error.message);throw error}return data}
 
 /* ================= SHELL ================= */
