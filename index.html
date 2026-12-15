@@ -2768,7 +2768,7 @@ function needSignIn(){
   try{ localStorage.removeItem('7v_token'); localStorage.removeItem('7v_user'); localStorage.removeItem('7v_refresh'); }catch(_e){}
   document.body.classList.remove('is-admin','role-owner','role-restricted');
   document.getElementById('appScreen').classList.remove('active');
-  document.getElementById('loginScreen').classList.add('active');
+  document.getElementById('loginScreen').classList.add('active'); document.getElementById('loginScreen').style.display='';
   const e=document.getElementById('authErr'); if(e){ e.style.color=''; e.textContent='Please sign in with your 7VE account to continue.'; }
 }
 async function applyAccess(){
@@ -2868,10 +2868,10 @@ async function signOut() {
   try { await fetch(`${SUPA_URL}/auth/v1/logout`, { method:'POST', headers: { 'apikey': SUPA_KEY, 'Authorization': `Bearer ${token}` } }); } catch(e) {}
   token = null; currentUser = null; isAdmin = false;
   localStorage.removeItem('7v_token');
-  localStorage.removeItem('7v_user');
-  document.body.classList.remove('is-admin');
+  localStorage.removeItem('7v_user'); localStorage.removeItem('7v_refresh');
+  document.body.classList.remove('is-admin','role-owner','role-restricted');
   document.getElementById('appScreen').classList.remove('active');
-  document.getElementById('loginScreen').classList.add('active');
+  document.getElementById('loginScreen').classList.add('active'); document.getElementById('loginScreen').style.display='';
 }
 
 // ── STATE ──
