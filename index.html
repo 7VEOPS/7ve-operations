@@ -96,6 +96,26 @@ body { background: var(--bg); color: var(--text); font-family: -apple-system, Bl
 .btn-danger { background: rgba(232,64,64,0.1); color: #F87171; border: 1px solid rgba(232,64,64,0.2); }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .admin-only { display: none !important; }
+.perm-hide{display:none!important}
+.owner-only{display:none!important}
+body.role-owner .owner-only{display:block!important}
+.sp-wrap{display:flex;flex-direction:column;gap:18px}
+.sp-card{background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:14px;overflow-x:auto}
+.sp-card h3{font-size:14px;font-weight:700;margin-bottom:4px}
+.sp-sub{font-size:12px;color:var(--steel);margin-bottom:12px;line-height:1.5}
+.sp-tbl{width:100%;border-collapse:collapse;min-width:640px}
+.sp-tbl th{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--steel);text-align:left;padding:6px 8px;border-bottom:1px solid var(--border-hi)}
+.sp-tbl td{padding:9px 8px;border-bottom:1px solid var(--border);font-size:12px;vertical-align:middle}
+.sp-grp td{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);font-weight:700;background:rgba(245,166,35,.05)}
+.sp-area b{display:block;font-size:13px}
+.sp-area span{color:var(--steel);font-size:11px}
+.sp-chip{display:inline-block;padding:3px 9px;border-radius:99px;font-size:11px;font-weight:600;border:1px solid var(--border-hi);color:var(--steel);white-space:nowrap}
+.sp-chip.own{color:#4ADE80;border-color:rgba(74,222,128,.4)}
+.sp-sel{background:var(--bg);color:var(--text);border:1px solid var(--border-hi);border-radius:6px;padding:6px 8px;font:inherit;font-size:12px;font-weight:600;min-width:150px}
+.sp-sel.lv-none{color:#8A93A5}.sp-sel.lv-read{color:#60A5FA;border-color:rgba(96,165,250,.5)}.sp-sel.lv-edit{color:#F5A623;border-color:rgba(245,166,35,.55)}.sp-sel.lv-full{color:#F87171;border-color:rgba(248,113,113,.6)}
+.sp-form{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.sp-form input{background:var(--bg);color:var(--text);border:1px solid var(--border-hi);border-radius:6px;padding:7px 10px;font:inherit;font-size:12px;flex:1;min-width:180px}
+
 body.is-admin .admin-only { display: inline-flex !important; }
 
 /* CONTENT */
@@ -327,6 +347,10 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
       <div class="nav-item" onclick="setView('money',this)">💵 Show Finance <span id="cfNavBadge" style="display:none;margin-left:6px;font-size:10px;font-weight:700;padding:1px 7px;border-radius:9px;background:var(--red);color:#fff"></span></div>
       <div class="nav-item" onclick="setView('commissions',this);commInit()">💰 Commissions</div>
     </div>
+    <div class="nav-section owner-only">
+      <div class="section-label" style="color:#F87171;letter-spacing:0.1em">ADMIN</div>
+      <div class="nav-item" onclick="setView('staffperms',this)">🔐 Staff Permissions</div>
+    </div>
 
 
     <div class="sidebar-footer">
@@ -515,6 +539,23 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
         </div>
       </div>
 
+
+      <!-- STAFF PERMISSIONS VIEW -->
+      <div class="view" id="view-staffperms">
+        <div class="sp-wrap">
+          <div class="sp-card">
+            <h3>Permission matrix</h3>
+            <div class="sp-sub">Choose what office staff can do in each area. Changes save immediately and apply the next time they open or refresh the platform. <b>None</b> = hidden and blocked. <b>View only</b> = can see, cannot change. <b>View + add/edit</b> = can add and change records. <b>Full</b> = can also delete. You (owner) always have full control; technicians and the public are fixed.</div>
+            <table class="sp-tbl"><thead><tr><th>Area</th><th>Owner</th><th>Office staff</th><th>Technician</th><th>Public website</th></tr></thead><tbody id="spMatrix"><tr><td colspan="5" style="color:var(--steel)">Loading…</td></tr></tbody></table>
+          </div>
+          <div class="sp-card">
+            <h3>Approved editors</h3>
+            <div class="sp-sub">Only these emails can edit anything in the database. Add an office staff member's sign-in email here, then create her login. Turn a person off to cut access instantly without deleting her record.</div>
+            <table class="sp-tbl" style="min-width:520px"><thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Note</th><th></th></tr></thead><tbody id="spEditors"></tbody></table>
+            <div class="sp-form"><input id="spNewEmail" type="email" placeholder="office staff email"><input id="spNewNote" placeholder="note (optional), e.g. her name"><button class="btn btn-primary" onclick="spAddEditor()">+ Add office staff</button></div>
+          </div>
+        </div>
+      </div>
 
       <!-- CONTACTS VIEW -->
       <div class="view" id="view-contacts">
@@ -2580,6 +2621,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 let token = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBqZ3RoZmx3aGNjaWlxZ2J6bXJzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5Njg2MTIsImV4cCI6MjA5NzU0NDYxMn0.iSLm_3OhMuF1oAEeZh8YwEvYM8ix-y4RAdH942QvbGo';
 let currentUser = JSON.parse(localStorage.getItem('7v_user') || '{"email":"admin@7virtuesentertainment.com","id":"4a663d45-8f48-4341-a2b8-bd899150164d"}');
 let isAdmin = false;
+let PERM = null, isOwner = false, NOACC = false;
 let authMode = 'signin';
 
 async function handleAuth() {
@@ -2636,9 +2678,11 @@ async function handleAuth() {
       if (!r2.ok) { errEl.textContent = 'Please sign in manually.'; return; }
       token = d2.access_token;
       currentUser = d2.user;
+      try{ localStorage.setItem('7v_refresh', d2.refresh_token||''); }catch(_e){}
     } else {
       token = data.access_token;
       currentUser = data.user;
+      try{ localStorage.setItem('7v_refresh', data.refresh_token||''); }catch(_e){}
     }
     localStorage.setItem('7v_token', token);
     localStorage.setItem('7v_user', JSON.stringify(currentUser));
@@ -2688,14 +2732,136 @@ async function onLogin() {
   if (isAdmin) document.body.classList.add('is-admin');
   else document.body.classList.remove('is-admin');
 
+  if ((await applyAccess()) === false) return;
   document.getElementById('userEmail').textContent = currentUser.email;
   document.getElementById('userAvatar').textContent = currentUser.email[0].toUpperCase();
-  document.getElementById('userRoleText').textContent = isAdmin ? '⭐ Admin' : 'Crew';
+  document.getElementById('userRoleText').textContent = PERM ? (NOACC ? 'No access' : 'Office Staff') : (isOwner ? '⭐ Owner' : (isAdmin ? '⭐ Admin' : 'Crew'));
 
   document.getElementById('loginScreen').classList.remove('active');
   document.getElementById('appScreen').classList.add('active');
 
   await loadWorkspaces();
+  if (PERM) { const lv = landingView(); if (lv) setView(lv, navFor(lv)); }
+}
+
+// ── ACCESS CONTROL (driven by the Staff Permissions matrix) ──
+const VIEW_AREA = {people:'people',payscale:'people',onboarding:'people',jobs:'jobs',contacts:'jobs',techportal:'techportal',inventory:'inventory',scan:'inventory',rentals:'inventory',truckpack:'inventory',money:'money',commissions:'money'};
+function lvl(area){ if(!PERM) return 3; return ({none:0,read:1,edit:2,full:3})[PERM[area]]||0; }
+function viewOk(n){ if(n==='staffperms') return isOwner; if(!PERM) return true; const a=VIEW_AREA[n]; return !a || lvl(a)>=1; }
+function navFor(n){ return [...document.querySelectorAll('.nav-item')].find(x=>(x.getAttribute('onclick')||'').indexOf("setView('"+n+"'")>=0) || null; }
+function landingView(){ return ['people','jobs','contacts','techportal','onboarding','payscale','inventory','money'].find(viewOk)||null; }
+function jwtExp(t){ try{ return JSON.parse(atob(String(t).split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp*1000; }catch(_e){ return 0; } }
+async function refreshSession(force){
+  try{
+    if(!token || token==='dev-bypass' || !navigator.onLine) return;
+    const rt = localStorage.getItem('7v_refresh'); if(!rt) return;
+    const ex = jwtExp(token); if(!force && ex && ex-Date.now() > 10*60*1000) return;
+    const r = await fetch(SUPA_URL+'/auth/v1/token?grant_type=refresh_token',{method:'POST',mode:'cors',headers:{apikey:SUPA_KEY,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:rt})});
+    if(!r.ok) return; const d = await r.json(); if(!d.access_token) return;
+    token = d.access_token; if(d.user) currentUser = d.user;
+    localStorage.setItem('7v_token', token); localStorage.setItem('7v_user', JSON.stringify(currentUser)); if(d.refresh_token) localStorage.setItem('7v_refresh', d.refresh_token);
+  }catch(_e){}
+}
+setInterval(()=>refreshSession(false), 120000);
+function needSignIn(){
+  token = null; currentUser = null; isAdmin = false;
+  try{ localStorage.removeItem('7v_token'); localStorage.removeItem('7v_user'); localStorage.removeItem('7v_refresh'); }catch(_e){}
+  document.body.classList.remove('is-admin','role-owner','role-restricted');
+  document.getElementById('appScreen').classList.remove('active');
+  document.getElementById('loginScreen').classList.add('active');
+  const e=document.getElementById('authErr'); if(e){ e.style.color=''; e.textContent='Please sign in with your 7VE account to continue.'; }
+}
+async function applyAccess(){
+  await refreshSession(false);
+  if (token !== 'dev-bypass' && navigator.onLine && !tceIsUserJwt(token)) { needSignIn(); return false; }
+  PERM = null; isOwner = false; NOACC = false;
+  document.body.classList.remove('role-owner','role-restricted');
+  document.querySelectorAll('.perm-hide').forEach(x=>x.classList.remove('perm-hide'));
+  if (token === 'dev-bypass') return;
+  let ae = null;
+  try { ae = await sbGet('approved_editors?select=email,role,active'); } catch(_e) { return; }
+  if (!Array.isArray(ae)) return;
+  const me = String(currentUser.email||'').toLowerCase();
+  const mine = ae.filter(x=>String(x.email||'').toLowerCase()===me && x.active!==false).map(x=>x.role);
+  if (mine.includes('owner')) { isOwner = true; document.body.classList.add('role-owner'); return; }
+  PERM = {};
+  if (mine.includes('office')) {
+    try { const rp = await sbGet('role_permissions?select=area,level'); (Array.isArray(rp)?rp:[]).forEach(r=>{ PERM[r.area]=r.level; }); } catch(_e) {}
+  } else {
+    NOACC = true;
+    setTimeout(()=>toast('Not an approved editor', (currentUser.email||'')+' cannot view or edit data. Sign in with admin@7virtuesentertainment.com.'), 600);
+  }
+  document.body.classList.add('role-restricted');
+  document.querySelectorAll('.nav-item').forEach(it=>{
+    const m = (it.getAttribute('onclick')||'').match(/setView\('(\w+)'/);
+    const v = m ? m[1] : (/gotoGearPayback/.test(it.getAttribute('onclick')||'') ? 'inventory' : null);
+    if (v && !viewOk(v)) it.classList.add('perm-hide');
+  });
+  document.querySelectorAll('#sidebar .nav-section').forEach(sec=>{
+    const items=[...sec.querySelectorAll('.nav-item')]; if(items.length && items.every(i=>i.classList.contains('perm-hide'))) sec.classList.add('perm-hide');
+  });
+  const wsSec=document.querySelector('#sidebar .ws-section'); if (wsSec && lvl('inventory')<1 && lvl('jobs')<1) wsSec.classList.add('perm-hide');
+  const wsAdd=wsSec&&wsSec.querySelector('button.admin-only'); if (wsAdd && lvl('inventory')<2) wsAdd.classList.add('perm-hide');
+  const tb=document.querySelector('.topbar-actions'); if (tb && lvl('inventory')<1) tb.classList.add('perm-hide');
+  const addC=document.querySelector('#view-contacts .btn.admin-only'); if (addC && lvl('jobs')<2) addC.classList.add('perm-hide');
+}
+
+
+// ── STAFF PERMISSIONS (owner only) ──
+const SP_TECH = {people:'Own record only',jobs:'—',schedules:'Read (pay in portal)',shiftreq:'Own requests',techportal:'Own portal',applications:'—',clock:'Own clock-ins',payroll:'—',techpay:'Own pay (Finance tab)',money:'—',inventory:'—',jobreq:'—'};
+const SP_PUB = {applications:'Submit form only',jobreq:'Submit form only'};
+const SP_LEVELS = [['none','No access'],['read','View only'],['edit','View + add/edit'],['full','Full (can delete)']];
+const SP_SENSITIVE = ['money','payroll','techpay','clock'];
+let SP = {areas:[],rp:{},ae:[]};
+async function spLoad(){
+  try{
+    const [areas,rp,ae] = await Promise.all([sbGet('permission_areas?select=*&order=sort'),sbGet('role_permissions?select=role,area,level&role=eq.office'),sbGet('approved_editors?select=*&order=role,email')]);
+    SP.areas = areas||[]; SP.rp = {}; (rp||[]).forEach(r=>SP.rp[r.area]=r.level); SP.ae = ae||[];
+    spDrawMatrix(); spDrawEditors();
+  }catch(e){ document.getElementById('spMatrix').innerHTML='<tr><td colspan="5" style="color:var(--red)">Could not load permissions: '+tpEsc(String(e).substring(0,120))+'</td></tr>'; }
+}
+function spDrawMatrix(){
+  let h='', grp='';
+  SP.areas.forEach(a=>{
+    if(a.grp!==grp){ grp=a.grp; h+='<tr class="sp-grp"><td colspan="5">'+tpEsc(grp)+'</td></tr>'; }
+    const cur = SP.rp[a.area]||'none';
+    h+='<tr><td class="sp-area"><b>'+tpEsc(a.label)+'</b><span>'+tpEsc(a.note||'')+'</span></td>'
+      +'<td><span class="sp-chip own">🔒 Full control</span></td>'
+      +'<td><select class="sp-sel lv-'+cur+'" data-area="'+tpEsc(a.area)+'" data-prev="'+cur+'" onchange="spSet(this)">'+SP_LEVELS.map(l=>'<option value="'+l[0]+'"'+(l[0]===cur?' selected':'')+'>'+l[1]+'</option>').join('')+'</select></td>'
+      +'<td><span class="sp-chip">'+tpEsc(SP_TECH[a.area]||'—')+'</span></td>'
+      +'<td><span class="sp-chip">'+tpEsc(SP_PUB[a.area]||'—')+'</span></td></tr>';
+  });
+  document.getElementById('spMatrix').innerHTML = h || '<tr><td colspan="5" style="color:var(--steel)">No areas found.</td></tr>';
+}
+async function spSet(sel){
+  const area=sel.dataset.area, level=sel.value, prev=sel.dataset.prev, a=SP.areas.find(x=>x.area===area)||{label:area};
+  if(level==='full' || (level==='edit' && SP_SENSITIVE.indexOf(area)>=0)){
+    if(!confirm('Give office staff "'+SP_LEVELS.find(l=>l[0]===level)[1]+'" on '+a.label+'?'+(level==='full'?' This lets them delete records.':' This is sensitive.'))){ sel.value=prev; return; }
+  }
+  sel.disabled=true;
+  try{
+    await tceRpc('rp_set',{p_role:'office',p_area:area,p_level:level});
+    sel.dataset.prev=level; SP.rp[area]=level; sel.className='sp-sel lv-'+level;
+    toast('Saved', a.label+' → '+SP_LEVELS.find(l=>l[0]===level)[1]);
+  }catch(e){ sel.value=prev; toast('Not saved', String(e.message||e).substring(0,100)); }
+  sel.disabled=false;
+}
+function spDrawEditors(){
+  document.getElementById('spEditors').innerHTML = SP.ae.map((r,i)=>{
+    const own = r.role==='owner';
+    return '<tr><td>'+tpEsc(r.email)+'</td><td><span class="sp-chip'+(own?' own':'')+'">'+(own?'Owner':'Office staff')+'</span></td><td>'+(r.active?'<span class="sp-chip own">Active</span>':'<span class="sp-chip">Off</span>')+'</td><td>'+tpEsc(r.note||'')+'</td><td>'+(own?'<span style="color:var(--steel);font-size:11px">locked</span>':'<button class="btn btn-ghost" onclick="spToggle('+i+')">'+(r.active?'Turn off':'Turn on')+'</button>')+'</td></tr>';
+  }).join('') || '<tr><td colspan="5" style="color:var(--steel)">No editors yet.</td></tr>';
+}
+async function spToggle(i){
+  const r=SP.ae[i]; if(!r) return;
+  try{ await tceRpc('ae_save',{p_email:r.email,p_role:r.role,p_active:!r.active,p_note:r.note||null}); toast('Saved', r.email+(r.active?' turned off':' turned on')); await spLoad(); }
+  catch(e){ toast('Not saved', String(e.message||e).substring(0,100)); }
+}
+async function spAddEditor(){
+  const em=(document.getElementById('spNewEmail').value||'').trim().toLowerCase(), note=(document.getElementById('spNewNote').value||'').trim();
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){ toast('Check the email','Enter a valid email address.'); return; }
+  try{ await tceRpc('ae_save',{p_email:em,p_role:'office',p_active:true,p_note:note||null}); document.getElementById('spNewEmail').value=''; document.getElementById('spNewNote').value=''; toast('Added', em+' is now approved as office staff'); await spLoad(); }
+  catch(e){ toast('Not saved', String(e.message||e).substring(0,100)); }
 }
 
 async function signOut() {
@@ -4768,6 +4934,13 @@ setView = function(name, el) {
   if (name==='techportal') tpStart();
   if (name==='onboarding') obLoad();
   closeSidebar();
+};
+const __sv3 = setView;
+setView = function(name, el) {
+  if (!viewOk(name)) { name = landingView() || 'people'; el = navFor(name); }
+  if (!el || !el.classList) el = navFor(name) || document.querySelector('.nav-item');
+  __sv3(name, el);
+  if (name==='staffperms') { document.getElementById('viewTitle').textContent='Staff Permissions'; document.getElementById('viewCrumb').textContent='Who can see and change what'; spLoad(); }
 };
 
 
@@ -7714,7 +7887,7 @@ async function csSave(){
       const rows=await sbPost('crew_schedules', row); if(rows&&rows[0]&&rows[0].id) CS.id=rows[0].id;
     }
     toast('Schedule saved', CS.event+' — saved & persisted.'); csList();
-    try{ const sr=await sbGet('crew_schedules?id=eq.'+encodeURIComponent(CS.id)+'&select=id,event_name,data,created_at'); if(sr&&sr[0]) await psSyncInvoice(sr[0]); }
+    try{ if(lvl('money')>=2){ const sr=await sbGet('crew_schedules?id=eq.'+encodeURIComponent(CS.id)+'&select=id,event_name,data,created_at'); if(sr&&sr[0]) await psSyncInvoice(sr[0]); } }
     catch(e){ toast('Invoice not saved','The schedule saved, but its invoice did not: '+String(e).substring(0,60)); }
     if(isNew) csFlagRateCards();
     if((CS.client||'').trim()) await csUpsertJob(true);
