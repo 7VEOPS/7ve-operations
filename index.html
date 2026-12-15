@@ -97,6 +97,17 @@ body { background: var(--bg); color: var(--text); font-family: -apple-system, Bl
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .admin-only { display: none !important; }
 .perm-hide{display:none!important}
+.br-card{background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px}
+.br-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.br-title{font-size:14px;font-weight:700}
+.br-meta{font-size:11px;color:var(--steel)}
+.br-desc{font-size:13px;white-space:pre-wrap;margin:8px 0;line-height:1.5}
+.br-shot{max-width:100%;max-height:340px;border-radius:8px;border:1px solid var(--border-hi);display:block;margin:8px 0}
+.br-form label{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--steel);margin:12px 0 4px}
+.br-form input,.br-form textarea,.br-form select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border-hi);border-radius:6px;padding:9px 10px;font:inherit;font-size:13px}
+.br-drop{border:1px dashed var(--border-hi);border-radius:8px;padding:14px;text-align:center;color:var(--steel);font-size:12px;cursor:pointer}
+.br-prev{max-width:100%;max-height:260px;border-radius:8px;margin-top:8px;display:none}
+
 .owner-only{display:none!important}
 body.role-owner .owner-only{display:block!important}
 .sp-wrap{display:flex;flex-direction:column;gap:18px}
@@ -347,9 +358,14 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
       <div class="nav-item" onclick="setView('money',this)">💵 Show Finance <span id="cfNavBadge" style="display:none;margin-left:6px;font-size:10px;font-weight:700;padding:1px 7px;border-radius:9px;background:var(--red);color:#fff"></span></div>
       <div class="nav-item" onclick="setView('commissions',this);commInit()">💰 Commissions</div>
     </div>
+    <div class="nav-section">
+      <div class="section-label" style="color:#60A5FA;letter-spacing:0.1em">HELP</div>
+      <div class="nav-item" onclick="setView('feedback',this)">🐞 Bugs &amp; Feedback</div>
+    </div>
     <div class="nav-section owner-only">
       <div class="section-label" style="color:#F87171;letter-spacing:0.1em">ADMIN</div>
       <div class="nav-item" onclick="setView('staffperms',this)">🔐 Staff Permissions</div>
+      <div class="nav-item" onclick="setView('bugreports',this)">📥 Bug Reports <span id="brBadge" style="display:none;margin-left:6px;font-size:10px;font-weight:700;padding:1px 7px;border-radius:9px;background:#F87171;color:#0A0A0A">0</span></div>
     </div>
 
 
@@ -539,6 +555,35 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
         </div>
       </div>
 
+
+      <!-- BUGS AND FEEDBACK VIEWS -->
+      <div class="view" id="view-feedback">
+        <div class="sp-wrap">
+          <div class="sp-card br-form">
+            <h3>Report a bug or share a suggestion</h3>
+            <div class="sp-sub">Tell us what happened or what would help. Add a screenshot if you can: take one, then press Ctrl+V on this page to paste it, or choose a file. It goes straight to the owner.</div>
+            <label>Type</label>
+            <select id="brKind"><option value="bug">Bug or problem</option><option value="suggestion">Suggestion</option></select>
+            <label>Short title</label>
+            <input id="brTitle" maxlength="120" placeholder="e.g. Contacts page won't save">
+            <label>What happened / what would you like?</label>
+            <textarea id="brDesc" rows="6" maxlength="4000" placeholder="What were you doing, what did you expect, what happened instead?"></textarea>
+            <label>Screenshot (optional)</label>
+            <div class="br-drop" id="brDrop" onclick="document.getElementById('brFile').click()">Click to choose an image, or press Ctrl+V to paste a screenshot</div>
+            <input type="file" id="brFile" accept="image/*" style="display:none" onchange="brPick(this.files[0])">
+            <img id="brPrev" class="br-prev" alt="Screenshot preview">
+            <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" id="brSend" onclick="brSubmit()">Send to owner</button><button class="btn btn-ghost" onclick="brClearShot()">Remove screenshot</button></div>
+          </div>
+          <div class="sp-card"><h3>My reports</h3><div id="brMine" class="sp-sub">Loading…</div></div>
+        </div>
+      </div>
+      <div class="view" id="view-bugreports">
+        <div class="sp-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3>Bugs and suggestions</h3><select id="brFilter" class="sp-sel" onchange="brLoad()"><option value="open">New and seen</option><option value="new">New only</option><option value="done">Done</option><option value="all">Everything</option></select></div>
+          <div class="sp-sub">Reports from office staff. Open a screenshot at full size, then mark it seen or done.</div>
+          <div id="brList">Loading…</div>
+        </div>
+      </div>
 
       <!-- STAFF PERMISSIONS VIEW -->
       <div class="view" id="view-staffperms">
@@ -2747,7 +2792,7 @@ async function onLogin() {
 // ── ACCESS CONTROL (driven by the Staff Permissions matrix) ──
 const VIEW_AREA = {people:'people',payscale:'people',onboarding:'people',jobs:'jobs',contacts:'jobs',techportal:'techportal',inventory:'inventory',scan:'inventory',rentals:'inventory',truckpack:'inventory',money:'money',commissions:'money'};
 function lvl(area){ if(!PERM) return 3; return ({none:0,read:1,edit:2,full:3})[PERM[area]]||0; }
-function viewOk(n){ if(n==='staffperms') return isOwner; if(!PERM) return true; const a=VIEW_AREA[n]; return !a || lvl(a)>=1; }
+function viewOk(n){ if(n==='staffperms'||n==='bugreports') return isOwner; if(n==='feedback') return !NOACC; if(!PERM) return true; const a=VIEW_AREA[n]; return !a || lvl(a)>=1; }
 function navFor(n){ return [...document.querySelectorAll('.nav-item')].find(x=>(x.getAttribute('onclick')||'').indexOf("setView('"+n+"'")>=0) || null; }
 function landingView(){ return ['people','jobs','contacts','techportal','onboarding','payscale','inventory','money'].find(viewOk)||null; }
 function jwtExp(t){ try{ return JSON.parse(atob(String(t).split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp*1000; }catch(_e){ return 0; } }
@@ -2783,7 +2828,7 @@ async function applyAccess(){
   if (!Array.isArray(ae)) return;
   const me = String(currentUser.email||'').toLowerCase();
   const mine = ae.filter(x=>String(x.email||'').toLowerCase()===me && x.active!==false).map(x=>x.role);
-  if (mine.includes('owner')) { isOwner = true; document.body.classList.add('role-owner'); return; }
+  if (mine.includes('owner')) { isOwner = true; document.body.classList.add('role-owner'); setTimeout(brBadge, 1500); return; }
   PERM = {};
   if (mine.includes('office')) {
     try { const rp = await sbGet('role_permissions?select=area,level'); (Array.isArray(rp)?rp:[]).forEach(r=>{ PERM[r.area]=r.level; }); } catch(_e) {}
@@ -2806,6 +2851,68 @@ async function applyAccess(){
   const addC=document.querySelector('#view-contacts .btn.admin-only'); if (addC && lvl('jobs')<2) addC.classList.add('perm-hide');
 }
 
+
+// ── BUGS AND FEEDBACK ──
+let BR_BLOB = null;
+function brClearShot(){ BR_BLOB=null; const p=document.getElementById('brPrev'); if(p){ p.style.display='none'; p.removeAttribute('src'); } const f=document.getElementById('brFile'); if(f) f.value=''; const d=document.getElementById('brDrop'); if(d) d.textContent='Click to choose an image, or press Ctrl+V to paste a screenshot'; }
+function brPick(file){
+  if(!file || !/^image\//.test(file.type)) { if(file) toast('Not an image','Choose a screenshot or photo.'); return; }
+  const url=URL.createObjectURL(file), img=new Image();
+  img.onload=()=>{ const max=1600, sc=Math.min(1,max/Math.max(img.width,img.height)), c=document.createElement('canvas'); c.width=Math.round(img.width*sc); c.height=Math.round(img.height*sc); c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    c.toBlob(b=>{ BR_BLOB=b; const p=document.getElementById('brPrev'); p.src=URL.createObjectURL(b); p.style.display='block'; document.getElementById('brDrop').textContent='Screenshot attached. Click to replace it.'; URL.revokeObjectURL(url); },'image/jpeg',0.82); };
+  img.onerror=()=>toast('Could not read image','Try another file.'); img.src=url;
+}
+document.addEventListener('paste',e=>{ const v=document.getElementById('view-feedback'); if(!v||!v.classList.contains('active')) return; const it=[...(e.clipboardData&&e.clipboardData.items||[])].find(i=>i.type&&i.type.indexOf('image/')===0); if(it){ e.preventDefault(); brPick(it.getAsFile()); } });
+async function brSubmit(){
+  const title=(document.getElementById('brTitle').value||'').trim(), desc=(document.getElementById('brDesc').value||'').trim(), kind=document.getElementById('brKind').value, btn=document.getElementById('brSend');
+  if(!title){ toast('Add a title','A few words about the problem or idea.'); return; }
+  if(!navigator.onLine){ toast('You are offline','Connect to the internet and send again.'); return; }
+  btn.disabled=true; btn.textContent='Sending…';
+  try{
+    let path=null;
+    if(BR_BLOB){
+      path=currentUser.id+'/'+Date.now()+'.jpg';
+      const r=await fetch(SUPA_URL+'/storage/v1/object/bug-screenshots/'+path,{method:'POST',headers:{apikey:SUPA_KEY,Authorization:'Bearer '+token,'Content-Type':'image/jpeg'},body:BR_BLOB});
+      if(!r.ok) throw new Error('Screenshot upload failed: '+(await r.text()).slice(0,80));
+    }
+    await sbPost('bug_reports',{kind,title,description:desc,page:(window.__lastView||'')+' | '+String(navigator.userAgent).slice(0,110),screenshot_path:path});
+    document.getElementById('brTitle').value=''; document.getElementById('brDesc').value=''; brClearShot();
+    toast('Sent','The owner will see it in Bug Reports.'); brMine();
+  }catch(e){ toast('Not sent', String(e.message||e).slice(0,100)); }
+  btn.disabled=false; btn.textContent='Send to owner';
+}
+const BR_CHIP={new:'New',seen:'Seen',done:'Done'};
+async function brMine(){
+  const box=document.getElementById('brMine'); if(!box) return;
+  try{ const rows=await sbGet('bug_reports?select=id,created_at,kind,title,status&order=created_at.desc&limit=30');
+    box.innerHTML = (rows&&rows.length) ? rows.map(r=>'<div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:12px"><b>'+tpEsc(r.title)+'</b> <span class="sp-chip'+(r.status==='done'?' own':'')+'">'+tpEsc(BR_CHIP[r.status]||r.status)+'</span><div class="br-meta">'+(r.kind==='bug'?'Bug':'Suggestion')+' · '+new Date(r.created_at).toLocaleString()+'</div></div>').join('') : 'Nothing sent yet.';
+  }catch(e){ box.textContent='Could not load your reports.'; }
+}
+async function brSigned(path){
+  try{ const r=await fetch(SUPA_URL+'/storage/v1/object/sign/bug-screenshots/'+path,{method:'POST',headers:{apikey:SUPA_KEY,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({expiresIn:3600})}); if(!r.ok) return null; const d=await r.json(); return d.signedURL?SUPA_URL+'/storage/v1'+d.signedURL:null; }catch(e){ return null; }
+}
+let BR_ROWS=[];
+async function brLoad(){
+  const box=document.getElementById('brList'); if(!box) return;
+  const f=document.getElementById('brFilter').value;
+  try{
+    let q='bug_reports?select=*&order=created_at.desc&limit=200'; if(f==='new') q+='&status=eq.new'; else if(f==='done') q+='&status=eq.done'; else if(f==='open') q+='&status=in.(new,seen)';
+    BR_ROWS=await sbGet(q)||[];
+    box.innerHTML = BR_ROWS.length ? BR_ROWS.map((r,i)=>'<div class="br-card"><div class="br-top"><span class="br-title">'+tpEsc(r.title)+'</span><span class="sp-chip'+(r.status==='done'?' own':'')+'">'+tpEsc(BR_CHIP[r.status]||r.status)+'</span><span class="sp-chip">'+(r.kind==='bug'?'Bug':'Suggestion')+'</span></div><div class="br-meta">'+tpEsc(r.reporter_email)+' · '+new Date(r.created_at).toLocaleString()+' · '+tpEsc(r.page||'')+'</div>'+(r.description?'<div class="br-desc">'+tpEsc(r.description)+'</div>':'')+(r.screenshot_path?'<div id="brShot'+i+'" class="br-meta">Loading screenshot…</div>':'')+'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'+(r.status!=='seen'?'<button class="btn btn-ghost" onclick="brSet('+i+',\'seen\')">Mark seen</button>':'')+(r.status!=='done'?'<button class="btn btn-primary" onclick="brSet('+i+',\'done\')">Mark done</button>':'<button class="btn btn-ghost" onclick="brSet('+i+',\'new\')">Reopen</button>')+'<button class="btn btn-ghost" onclick="brCopy('+i+')">Copy details</button></div></div>').join('') : '<div class="sp-sub">No reports here.</div>';
+    BR_ROWS.forEach(async(r,i)=>{ if(!r.screenshot_path) return; const u=await brSigned(r.screenshot_path), el=document.getElementById('brShot'+i); if(!el) return; el.outerHTML = u ? '<a href="'+u+'" target="_blank" rel="noopener"><img class="br-shot" src="'+u+'" alt="Screenshot"></a>' : '<div class="br-meta">Screenshot could not be loaded.</div>'; });
+    brBadge();
+  }catch(e){ box.textContent='Could not load reports: '+String(e.message||e).slice(0,100); }
+}
+async function brSet(i,status){ const r=BR_ROWS[i]; if(!r) return; try{ await sbPatch('bug_reports?id=eq.'+r.id,{status}); brLoad(); }catch(e){ toast('Not saved',String(e.message||e).slice(0,100)); } }
+function brCopy(i){ const r=BR_ROWS[i]; if(!r) return; const t=(r.kind==='bug'?'BUG: ':'SUGGESTION: ')+r.title+'\nFrom: '+r.reporter_email+'\nWhen: '+new Date(r.created_at).toLocaleString()+'\nPage: '+(r.page||'')+'\n\n'+(r.description||''); try{ navigator.clipboard.writeText(t); toast('Copied','Details are on your clipboard.'); }catch(e){ toast('Could not copy',''); } }
+let BR_SEEN_NEW=-1;
+async function brBadge(){
+  if(!isOwner) return;
+  try{ const rows=await sbGet('bug_reports?status=eq.new&select=id'); const n=(rows||[]).length, b=document.getElementById('brBadge'); if(b){ b.textContent=n; b.style.display=n?'inline-block':'none'; }
+    if(n>0 && n>BR_SEEN_NEW) toast('New report'+(n>1?'s':''), n+' unread in ADMIN → Bug Reports');
+    BR_SEEN_NEW=n; }catch(e){}
+}
+setInterval(()=>{ if(isOwner && navigator.onLine) brBadge(); }, 120000);
 
 // ── STAFF PERMISSIONS (owner only) ──
 const SP_TECH = {people:'Own record only',jobs:'—',schedules:'Read (pay in portal)',shiftreq:'Own requests',techportal:'Own portal',applications:'—',clock:'Own clock-ins',payroll:'—',techpay:'Own pay (Finance tab)',money:'—',inventory:'—',jobreq:'—'};
@@ -4939,7 +5046,10 @@ const __sv3 = setView;
 setView = function(name, el) {
   if (!viewOk(name)) { name = landingView() || 'people'; el = navFor(name); }
   if (!el || !el.classList) el = navFor(name) || document.querySelector('.nav-item');
+  if (name!=='feedback' && name!=='bugreports') window.__lastView = name;
   __sv3(name, el);
+  if (name==='feedback') { document.getElementById('viewTitle').textContent='Bugs & Feedback'; document.getElementById('viewCrumb').textContent='Tell the owner what went wrong'; brMine(); }
+  if (name==='bugreports') { document.getElementById('viewTitle').textContent='Bug Reports'; document.getElementById('viewCrumb').textContent='From office staff'; brLoad(); }
   if (name==='staffperms') { document.getElementById('viewTitle').textContent='Staff Permissions'; document.getElementById('viewCrumb').textContent='Who can see and change what'; spLoad(); }
 };
 
