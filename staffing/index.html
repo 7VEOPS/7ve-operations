@@ -271,7 +271,7 @@ function staffForAuth(authId){return IDX.staffByAuth[authId]||null}
 function homeAddr(staff,authId){return (staff&&staff.address)||(authId&&IDX.addrByAuth[authId])||''}
 function isUnavailable(staffId,date){return (IDX.availByStaff[staffId]||[]).some(a=>date&&a.date_start<=date&&a.date_end>=date)}
 function shiftsOn(staffId,date){return IDX.shifts.filter(s=>s.staffId===staffId&&s.date===date)}
-function settings(k){const S=(D&&D.settings)||{};const def={mileage:{rates:[{from:'2026-01-01',rate:0.725},{from:'2026-07-01',rate:0.76}],roundTrip:true,freeMiles:0,reimburse:true},payroll:{period:'weekly',weekStart:1,rateCard:'v4',payoutDays:30}};return Object.assign({},def[k],S[k]||{})}
+function settings(k){const S=(D&&D.settings)||{};const def={mileage:{rates:[{from:'2026-01-01',rate:0.725},{from:'2026-07-01',rate:0.76}],roundTrip:true,freeMiles:0,reimburse:true},payroll:{period:'weekly',weekStart:1,rateCard:'straight',payoutDays:30}};return Object.assign({},def[k],S[k]||{})}
 function mileRate(date){const r=[...settings('mileage').rates].sort((a,b)=>a.from<b.from?-1:1);let v=r.length?r[0].rate:0.76;r.forEach(x=>{if(date>=x.from)v=x.rate});return +v}
 
 /* ================= AUTH ================= */
@@ -398,7 +398,7 @@ function rBooking(){
 function bkOpen(id){const sc=D.schedules.find(s=>s.id===id);UI.bkSel=id;UI.bkDraft={id,event_name:sc.event_name,data:JSON.parse(JSON.stringify(sc.data||{}))};
   const c=new Date(sc.created_at);(UI.bkDraft.data.days||[]).forEach(d=>{if(!d.date)d.date=labelDate(d.label,c)||''});render()}
 function bkNew(){UI.bkSel=null;const id='d'+Date.now();
-  UI.bkDraft={id:null,event_name:'',data:{days:[{id,label:'',date:todayYmd(),needed:1}],assign:{[id]:[]},off:{},skills:{},taxOn:true,budget:'',client:'',venue:'',netTerms:'30',rateCard:'v4',rateSetup:60,rateSkilled:70}};render()}
+  UI.bkDraft={id:null,event_name:'',data:{days:[{id,label:'',date:todayYmd(),needed:1}],assign:{[id]:[]},off:{},skills:{},taxOn:true,budget:'',client:'',venue:'',netTerms:'30',rateCard:'legacy',rateSetup:60,rateSkilled:70}};render()}
 function bkAfterRender(){if(UI.bkDraft)$('bkEd').innerHTML=bkEditor()}
 function staffOptions(sel,date,dayId){
   const B=UI.bkDraft;
@@ -632,7 +632,7 @@ function payShift(c,staff,P){
   return {kind:'clock',id:c.id,date:ymd(c.clock_in_at),in:c.clock_in_at,out:c.clock_out_at,hrs,event:m?m.event:'',pos:role,rate:pr.rate,split,pay:pr.rate*split.units,basis:pr.basis,manual:c.manual}}
 /* same rule as the Ops Platform: use the staff hourly rate if set, otherwise the V4 tier pay for the role */
 function payRateFor(staff,role){const tier=v4Tier(role||staff.lead_skill||staff.title);const T=V4.tiers[tier];const pr=+staff.pay_rate;
-  if(pr>0&&(!staff.pay_type||staff.pay_type==='hourly'))return {rate:pr,basis:'staff hourly rate'};
+  if(pr>0)return {rate:pr,basis:'staff hourly rate (CRM)'};
   return {rate:T.pay,basis:'V4 '+T.label+(pr>0?' (pay type is "day")':' (no rate on file)')}}
 function buildPayroll(s,e){
   const P=settings('payroll'),MS=settings('mileage');const lines={};const flags=[];
