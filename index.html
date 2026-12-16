@@ -7770,7 +7770,7 @@ function csRememberOption(type,val){
   if(type==='pos' && !csPosPool.includes(val)){ csPosPool.push(val); csRenderOptionLists(); }
 }
 
-const CS={ id:null, event:'', budget:'', rateCard:'v4', rateSetup:50, rateSkilled:60, days:[], cur:null, assign:{}, skills:{}, off:{} };
+const CS={ id:null, event:'', budget:'', rateCard:'legacy', rateSetup:50, rateSkilled:60, days:[], cur:null, assign:{}, skills:{}, off:{} };
 let crewLoaded=false;
 
 function csTechs(){ return (people||[]).filter(p=>p.status==='staff').map(p=>({id:String(p.id),name:((p.first_name||'')+' '+(p.last_name||'')).trim()||'(unnamed)'})); }
@@ -7933,7 +7933,7 @@ function csAutoFill(){
   }); });
   csRender();
 }
-function csNew(){ CS.id=null; CS.techPaid={}; CS.cancelled=null; csSyncCancelBtn(); CS.hardHours=false; csSyncHardBtn(); CS.showPay=0; (function(){var e=document.getElementById('csShowPay'); if(e) e.value='';})(); CS.client=''; document.getElementById('csClient').value=''; CS.netTerms='15'; CS.taxOn=true; CS.createdAt=null; csSyncNetTermsSel(); csSyncTaxBtn(); CS.rateCard='v4'; csSyncCardBtn(); CS.event=''; CS.budget=''; CS.rateSetup=50; CS.rateSkilled=60; CS.days=[]; CS.assign={}; CS.skills={}; CS.off={}; CS.cur=null; document.getElementById('csEvName').value=''; document.getElementById('csRateSetup').value='50'; document.getElementById('csRateSkilled').value='60'; document.getElementById('csPicker').value=''; csRender(); }
+function csNew(){ CS.id=null; CS.techPaid={}; CS.cancelled=null; csSyncCancelBtn(); CS.hardHours=false; csSyncHardBtn(); CS.showPay=0; (function(){var e=document.getElementById('csShowPay'); if(e) e.value='';})(); CS.client=''; document.getElementById('csClient').value=''; CS.netTerms='15'; CS.taxOn=true; CS.createdAt=null; csSyncNetTermsSel(); csSyncTaxBtn(); CS.rateCard='legacy'; csSyncCardBtn(); CS.event=''; CS.budget=''; CS.rateSetup=50; CS.rateSkilled=60; CS.days=[]; CS.assign={}; CS.skills={}; CS.off={}; CS.cur=null; document.getElementById('csEvName').value=''; document.getElementById('csRateSetup').value='50'; document.getElementById('csRateSkilled').value='60'; document.getElementById('csPicker').value=''; csRender(); }
 function csSetBudget(v){ CS.budget=v; }
 function csSetRate(k,v){ CS[k]=parseFloat(v)||0; }
 
