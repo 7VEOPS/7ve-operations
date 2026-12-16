@@ -6835,7 +6835,7 @@ function srDraw(){
     const _n=new Date(); const _cut=new Date(_n.getFullYear(),_n.getMonth(),_n.getDate()-7); const _hidden=r.status!=='cancelled'&&new Date(String(r.shift_date).slice(0,10)+'T12:00:00')<_cut;
     if(_hidden) h+='<div style="background:rgba(239,68,68,.12);color:#ef4444;border:1px solid rgba(239,68,68,.4);border-radius:8px;padding:8px 12px;margin-bottom:6px;font-size:12px"><b>Hidden from technicians:</b> this date has already passed ('+tpEsc(srFmtDate(r.shift_date))+', '+tpEsc(String(r.shift_date).slice(0,4))+'). Cancel it and send a new one with the right date.</div>';
     h+='<div style="border:1px solid var(--border);border-radius:10px;margin-bottom:14px;overflow:hidden"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;padding:10px 14px;background:var(--bg-input)"><div><b>'+tpEsc(r.title)+'</b> '+st+'<div style="font-size:12px;color:var(--muted);margin-top:2px">'+tpEsc(srWhen(r))+(r.location?' · '+tpEsc(r.location):'')+(r.role?' · '+tpEsc(r.role):'')+(r.pay_note?' · '+tpEsc(r.pay_note):'')+'</div></div>'
-      +(r.status!=='cancelled'?'<div style="display:flex;gap:6px"><button class="btn btn-primary admin-only" style="font-size:11px;padding:5px 12px" onclick="srConfirm(\''+r.id+'\')">Confirm selected</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 12px" onclick="srEmail(\''+r.id+'\')">&#9993; Email techs</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 12px" onclick="srEdit(\''+r.id+'\')">&#9998; Edit details</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 12px" onclick="srCancel(\''+r.id+'\')">Cancel request</button></div>':'')+'</div><div>';
+      +(r.status!=='cancelled'?'<div style="display:flex;gap:6px"><button class="btn btn-primary admin-only" style="font-size:11px;padding:5px 12px" onclick="srConfirm(\''+r.id+'\')">Confirm selected</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 12px" onclick="srEmail(\''+r.id+'\')">&#9993; Email techs</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 12px" onclick="srBuild(\''+r.id+'\')">'+(r.schedule_id?'&#128203; Update schedule + invoice':'&#128203; Build schedule + invoice')+'</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 12px" onclick="srEdit(\''+r.id+'\')">&#9998; Edit details</button><button class="btn btn-ghost admin-only" style="font-size:11px;padding:5px 12px" onclick="srCancel(\''+r.id+'\')">Cancel request</button></div>':'')+'</div><div>';
     if(!inv.length) h+='<div style="padding:10px 14px;color:var(--muted);font-size:12px">No technicians to show.</div>';
     inv.forEach(u=>{
       const a=(resp[u]||{}).answer, isC=conf.indexOf(u)>=0;
@@ -6845,6 +6845,15 @@ function srDraw(){
     h+='</div>'+(r.notes?'<div style="padding:8px 14px;border-top:1px solid var(--border);font-size:12px;color:var(--muted)">'+tpEsc(r.notes)+'</div>':'')+'</div>';
   });
   box.innerHTML=h;
+}
+async function srBuild(id){
+  try{
+    const sid=await tceRpc('sr_build_schedule',{p_id:id});
+    const sc=(await sbGet('crew_schedules?id=eq.'+sid+'&select=id,event_name,data,created_at'))[0];
+    if(sc) await psSyncInvoice(sc);
+    toast('Schedule + invoice ready', (sc?sc.event_name:'Pop-up')+' is in Crew Schedule, and its invoice is in Show Finance → Payouts.');
+    srLoad();
+  }catch(e){ toast('Could not build', String(e.message||e).slice(0,140)); }
 }
 async function srConfirm(id){
   const uids=[...document.querySelectorAll('.srCk-'+id+':checked')].map(c=>c.value);
@@ -8182,6 +8191,8 @@ async function renderPayouts(){
       sbGet('invoices?source_file=like.crew_schedule:*&select=id,invoice_number,status,paid_info,source_file,invoice_total')
     ]);
     const byId={}; (invs||[]).forEach(i=>byId[String(i.source_file).replace('crew_schedule:','')]=i);
+    if(!window.__psPopSync){ const miss=(scheds||[]).filter(sc=>{ const d=typeof sc.data==='string'?JSON.parse(sc.data):(sc.data||{}); return d.shiftRequestId&&!byId[sc.id]; });
+      if(miss.length&&typeof isAdmin!=='undefined'&&isAdmin){ window.__psPopSync=true; for(const sc of miss){ try{ await psSyncInvoice(sc); }catch(e){} } return renderPayouts(); } }
     PS_ROWS=(scheds||[]).map(sc=>{
       const data=typeof sc.data==='string'?JSON.parse(sc.data):(sc.data||{});
       const created=new Date(sc.created_at||Date.now()), inv=byId[String(sc.id)]||null;
