@@ -878,7 +878,7 @@ async function loadShiftRequests(){
       else foot='<div style="display:flex;gap:10px;margin-top:12px"><button class="btn-primary" style="flex:1" onclick="respondShift(\''+s.id+'\',\'accepted\')">Accept</button><button class="btn-ghost" style="flex:1" onclick="respondShift(\''+s.id+'\',\'denied\')">Decline</button></div>';
       const upd=s.edited_at?'<div style="margin:0 0 8px;padding:8px 10px;border-radius:8px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.45)"><span style="font-size:11px;font-weight:800;letter-spacing:.06em;color:#f59e0b">UPDATED'+(/time/i.test(s.edit_summary||'')?' · TIME EDIT':'')+'</span><div class="section-sub" style="margin-top:4px;color:var(--text,#e8eaee)">'+srEsc(s.edit_summary||'Details were updated.')+'</div><div class="section-sub" style="font-size:11px;margin-top:2px">Updated '+srEsc(new Date(s.edited_at).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))+'. The details below are correct.</div></div>':'';
       return '<div class="card" style="margin-bottom:12px">'+upd+'<div style="font-weight:700">'+srEsc(s.title)+'</div><div class="section-sub" style="margin-top:4px;">'+srEsc(when)+'</div>'
-        +(s.location?'<div class="section-sub">'+srEsc(s.location)+'</div>':'')+(s.role?'<div class="section-sub">Role: '+srEsc(s.role)+'</div>':'')+(s.pay_note?'<div class="section-sub">Show pay: '+srEsc(/^\s*\d+(\.\d+)?\s*$/.test(String(s.pay_note))?'$'+String(s.pay_note).trim()+'/hr':s.pay_note)+'</div>':'')+(s.notes?'<div class="section-sub" style="margin-top:6px;">'+srEsc(s.notes)+'</div>':'')+foot+'</div>';
+        +(s.location?'<div class="section-sub">'+srEsc(s.location)+'</div>':'')+(s.role?'<div class="section-sub">Role: '+srEsc(s.role)+'</div>':'')+(s.pay_note?'<div class="section-sub">Show pay: '+srEsc(/^\s*\d+(\.\d+)?\s*$/.test(String(s.pay_note))?'$'+String(s.pay_note).trim()+'/hr':s.pay_note)+'</div>':'')+(s.notes?'<div class="section-sub" style="margin-top:6px;">'+srEsc(s.notes)+'</div>':'')+'<div class="section-sub" style="margin-top:6px;color:#F5A623">Clock in and out on site to get paid. No clock-in/out = pay on hold until verified.</div>'+foot+'</div>';
     }).join('');
   }catch(e){ wrap.innerHTML=''; }
 }
@@ -1113,6 +1113,7 @@ function financeView(){
       <div class="stat"><div class="stat-label">Year to date</div><div class="stat-value money" id="fin-ytd">0</div></div>
     </div>
     <div class="section-sub" style="margin:-6px 0 16px;">Base rate is your standard hourly pay from 7VE. Some shows pay more; that show pay is listed on the shift request.</div>
+    <div class="card" style="margin:0 0 16px;padding:12px 14px;border-left:3px solid #F5A623"><div style="font-weight:700;margin-bottom:4px">Clock in and out to get paid</div><div class="section-sub">You must clock in when you arrive and clock out when you leave on every shift. If you don't, that shift's pay is put on hold until payroll verifies it with the venue, the emailed schedule and the clock records.</div></div>
     <h4 style="margin-bottom:10px;color:var(--dim);font-size:13px;font-family:var(--mono);text-transform:uppercase;letter-spacing:.08em;">Show History</h4>
     <div id="fin-shows"><div class="empty-state"><p>Loading…</p></div></div>
     <h4 style="margin:20px 0 10px;color:var(--dim);font-size:13px;font-family:var(--mono);text-transform:uppercase;letter-spacing:.08em;">Declined Requests</h4>
@@ -1975,6 +1976,16 @@ renderNav();
       const d=r.data||{};
       el.textContent=(d.base_rate!=null&&d.base_rate!=='')?money(d.base_rate)+'/hr':'Not set';
       const shows=Array.isArray(d.shows)?d.shows:[]; const now=new Date(); let mo=0, yr=0;
+      const sp=Array.isArray(d.shift_pay)?d.shift_pay:[];
+      const spRows=sp.map(x=>{
+        const total=+x.total||0; const pd=x.paid_on?new Date(x.paid_on):null;
+        if(x.status==='paid'&&pd&&!isNaN(pd)&&pd.getFullYear()===now.getFullYear()){ yr+=total; if(pd.getMonth()===now.getMonth()) mo+=total; }
+        const st=x.status==='paid'?'<span style="color:#22c55e">Paid</span>':x.status==='hold'?'<span style="color:#F5A623">On hold</span>':'<span style="color:#3ba3ff">Verified, payment due '+esc(x.due||'')+'</span>';
+        return '<div class="card" style="margin-bottom:10px;padding:12px 14px"><div style="font-weight:700">'+esc(x.show||'Shift')+'</div>'
+          +'<div class="section-sub">'+esc(x.day||'')+' · '+esc(x.hours||0)+' hrs × '+money(x.rate)+'/hr = '+money(total)+'</div>'
+          +'<div class="section-sub">'+st+'</div>'
+          +(x.status==='hold'?'<div class="section-sub" style="color:#F5A623">'+esc(x.hold_reason||'No clock-in/out record. Held until payroll verifies.')+'</div>':'')+'</div>';
+      });
       const rows=shows.map(x=>{
         const det=x.detail||{}; const total=+det.total||0; const hrs=det.hours!=null?det.hours:(x.shifts||[]).reduce((a,b)=>a+(+b.hours||0),0);
         const pd=det.paid_on?new Date(det.paid_on):null;
@@ -1985,7 +1996,7 @@ renderNav();
           +'<div class="section-sub">'+(hrs?esc(Math.round(hrs*100)/100)+' hrs':'')+(total?' · '+money(total):'')+' · '+(x.paid?'<span style="color:#22c55e">Paid</span>':'<span style="color:#f59e0b">Pending</span>')+'</div></div>';
       });
       const m=document.getElementById('fin-month'), y=document.getElementById('fin-ytd'); if(m) m.textContent=money(mo); if(y) y.textContent=money(yr);
-      const box=document.getElementById('fin-shows'); if(box) box.innerHTML=rows.length?rows.join(''):'<div class="empty-state"><p>No shows on record yet.</p></div>';
+      const box=document.getElementById('fin-shows'); if(box) box.innerHTML=(spRows.length||rows.length)?spRows.concat(rows).join(''):'<div class="empty-state"><p>No shows on record yet.</p></div>';
     }catch(e){ el.textContent='—'; const box=document.getElementById('fin-shows'); if(box) box.innerHTML='<div class="empty-state"><p>Could not load pay info.</p></div>'; }
     finally{ busy=false; }
   }
