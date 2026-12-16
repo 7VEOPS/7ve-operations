@@ -4136,7 +4136,7 @@ async function tpLoad(){
     try{ tpInfo=await tceRpcRaw('tp_shared_info'); }catch(e){ tpInfo=null; }
     tpMsg(roster.length===0?'No technicians have signed up to the portal yet.':'');
     tpRender(); try{tpInfoRender();}catch(e){}
-  }catch(e){tpMsg('Could not load Tech Portal data: '+(e.message||e).slice(0,200));}
+  }catch(e){ if(String(e&&e.message||e)==='NOAUTH'){ tceLoginForm(''); return; } tpMsg('Could not load Tech Portal data: '+(e.message||e).slice(0,200));}
 }
 function tpRender(){
   const {roster,clock,gear,skills}=tpData, now=Date.now();
@@ -9227,7 +9227,7 @@ async function tceSignIn(){
   if(!e||!pw){ tceLoginForm('Enter your email and password.'); return; }
   try{ const r=await fetch(SUPA_URL+'/auth/v1/token?grant_type=password',{method:'POST',mode:'cors',headers:{apikey:SUPA_KEY,'Content-Type':'application/json'},body:JSON.stringify({email:e,password:pw})}); const d=await r.json(); if(!r.ok||!d.access_token){ tceLoginForm('Sign-in failed. Check the email and password.'); return; } tceToken=d.access_token; tpLoad(); }catch(x){ tceLoginForm('Connection error. Try again.'); }
 }
-async function tceRpcRaw(fn,args){ const r=await fetch(SUPA_URL+'/rest/v1/rpc/'+fn,{method:'POST',mode:'cors',cache:'no-cache',headers:{apikey:SUPA_KEY,Authorization:'Bearer '+SUPA_KEY,'Content-Type':'application/json'},body:JSON.stringify(args||{})}); if(!r.ok) throw new Error(await r.text()); const t=await r.text(); return t?JSON.parse(t):null; }
+async function tceRpcRaw(fn,args){ const tk=tceAuthToken(); if(!tk) throw new Error('NOAUTH'); const r=await fetch(SUPA_URL+'/rest/v1/rpc/'+fn,{method:'POST',mode:'cors',cache:'no-cache',headers:{apikey:SUPA_KEY,Authorization:'Bearer '+tk,'Content-Type':'application/json'},body:JSON.stringify(args||{})}); if(r.status===401){ tceToken=null; throw new Error('NOAUTH'); } if(!r.ok) throw new Error(await r.text()); const t=await r.text(); return t?JSON.parse(t):null; }
 async function tceRpc(fn,args){
   await OFF.ready;
   if(fn==='tp_overview'||fn==='tp_requests'){
