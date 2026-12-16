@@ -2058,8 +2058,9 @@ body{ font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
         </div>
         <div class="fg"><label class="fl">Status</label>
           <select class="fs" id="tpStatus">
-            <option value="pending">Pending</option>
+            <option value="pending">Pending (verified, ready to pay)</option>
             <option value="paid">Paid</option>
+            <option value="hold">On hold (not verified)</option>
           </select>
         </div>
         <div class="fg full"><label class="fl">Notes</label><textarea class="ft" id="tpNotes" placeholder="Any notes about this payment…" style="min-height:50px"></textarea></div>
@@ -6135,18 +6136,19 @@ function renderTechPay() {
       <td style="font-size:12px;color:var(--steel)">${rateLabel}</td>
       <td style="font-size:12px;color:var(--steel)">${unitsLabel}</td>
       <td style="font-family:monospace;font-weight:800;color:var(--accent);font-size:15px">$${(p.total_owed||0).toLocaleString()}</td>
-      <td><span class="status-badge ${isPaid?'operational':'missing'}">${isPaid?'Paid':'Pending'}</span></td>
-      <td><button onclick="editTechPay('${p.id}')" class="btn btn-ghost" style="font-size:10px;padding:4px 8px;margin-right:4px">&#9998;</button>${!isPaid&&isAdmin?`<button onclick="markTechPaid('${p.id}')" class="btn btn-ghost" style="font-size:10px;padding:4px 8px">✓ Mark Paid</button>`:''}</td>
+      <td>${p.status==='hold'?`<span class="status-badge" title="${String(p.hold_reason||'No clock-in/out record').replace(/"/g,'&quot;')}" style="background:rgba(245,166,35,.15);color:#F5A623">On hold</span><div style="font-size:10px;color:var(--muted);margin-top:3px;max-width:180px">${p.hold_reason?'No verified clock-in/out':''}</div>`:`<span class="status-badge ${isPaid?'operational':'missing'}">${isPaid?'Paid':'Pending'}</span>`}</td>
+      <td><button onclick="editTechPay('${p.id}')" class="btn btn-ghost" style="font-size:10px;padding:4px 8px;margin-right:4px">&#9998;</button>${!isPaid&&p.status!=='hold'&&isAdmin?`<button onclick="markTechPaid('${p.id}')" class="btn btn-ghost" style="font-size:10px;padding:4px 8px">✓ Mark Paid</button>`:''}</td>
     </tr>`;
   }).join('');
 
   // Totals by person
   const byPerson = {};
   rows.forEach(p => {
-    if (!byPerson[p.tech_name]) byPerson[p.tech_name] = { total:0, pending:0, paid:0 };
-    byPerson[p.tech_name].total += p.total_owed||0;
-    if (p.status === 'paid') byPerson[p.tech_name].paid += p.total_owed||0;
-    else byPerson[p.tech_name].pending += p.total_owed||0;
+    if (!byPerson[p.tech_name]) byPerson[p.tech_name] = { total:0, pending:0, paid:0, hold:0 };
+    byPerson[p.tech_name].total += +p.total_owed||0;
+    if (p.status === 'paid') byPerson[p.tech_name].paid += +p.total_owed||0;
+    else if (p.status === 'hold') byPerson[p.tech_name].hold += +p.total_owed||0;
+    else byPerson[p.tech_name].pending += +p.total_owed||0;
   });
 
   document.getElementById('techPayTotals').innerHTML = `
@@ -6167,6 +6169,7 @@ function renderTechPay() {
             <span style="color:var(--muted)">Paid</span>
             <span style="font-family:monospace;color:var(--green)">$${data.paid.toLocaleString()}</span>
           </div>
+          ${data.hold?`<div style="display:flex;justify-content:space-between;font-size:11px;margin-top:3px"><span style="color:var(--muted)">On hold</span><span style="font-family:monospace;color:#F5A623">$${data.hold.toLocaleString()}</span></div>`:''}
         </div>`).join('')}
     </div>`;
 }
